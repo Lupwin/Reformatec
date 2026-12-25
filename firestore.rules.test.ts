@@ -1,0 +1,150 @@
+/**
+ * Firestore Security Rules TDD Specification — Reformatec
+ *
+ * Verifies the "Dirty Dozen" adversarial payloads defined in security_spec.md
+ * against firestore.rules using @firebase/rules-unit-testing when run against
+ * a local Firestore emulator.
+ */
+
+export const DIRTY_DOZEN_CASES = [
+  {
+    id: 1,
+    name: 'Unauthenticated Lead Read',
+    operation: 'get',
+    path: '/leads/lead_001',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 2,
+    name: 'Unauthenticated Lead List',
+    operation: 'list',
+    path: '/leads',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 3,
+    name: 'Email Spoofing (email_verified = false)',
+    operation: 'get',
+    path: '/leads/lead_001',
+    auth: { uid: 'spoof', email: 'reformatec01.es@gmail.com', email_verified: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 4,
+    name: 'Non-Admin Verified User List',
+    operation: 'list',
+    path: '/leads',
+    auth: { uid: 'visitor', email: 'other@gmail.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 5,
+    name: 'Shadow Field Injection on Lead Create',
+    operation: 'create',
+    path: '/leads/lead_shadow',
+    auth: null,
+    payload: {
+      referenceId: 'RF-2026-0001',
+      sequenceNumber: 1,
+      year: 2026,
+      serviceType: 'Cocina',
+      location: 'Madrid',
+      timeline: 'En 1-3 meses',
+      budget: 'Entre 5.000 y 15.000 €',
+      description: 'Reforma completa de cocina de 12m2',
+      name: 'Prueba',
+      phone: '600000000',
+      email: 'cliente@example.com',
+      privacyAccepted: true,
+      status: 'nuevo',
+      notes: 'injected shadow field',
+      createdAt: 'REQUEST_TIME',
+      updatedAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 6,
+    name: 'Privacy Consent Bypass',
+    operation: 'create',
+    path: '/leads/lead_no_consent',
+    auth: null,
+    payload: {
+      privacyAccepted: false,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 7,
+    name: 'Status Shortcutting on Create',
+    operation: 'create',
+    path: '/leads/lead_bad_status',
+    auth: null,
+    payload: {
+      status: 'cerrado',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 8,
+    name: 'Orphan Lead Create Without Counter Transaction',
+    operation: 'create',
+    path: '/leads/lead_orphan',
+    auth: null,
+    payload: {
+      sequenceNumber: 99,
+      year: 2026,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Counter Inflation Without Lead Creation',
+    operation: 'update',
+    path: '/counters/leads_2026',
+    auth: null,
+    payload: {
+      year: 2026,
+      lastNumber: 50,
+      lastLeadId: 'nonexistent',
+      updatedAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'ID Poisoning Attack',
+    operation: 'create',
+    path: `/leads/${'a'.repeat(180)}`,
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Value Poisoning on Admin Update',
+    operation: 'update',
+    path: '/leads/lead_001',
+    auth: { uid: 'admin', email: 'reformatec01.es@gmail.com', email_verified: true },
+    payload: {
+      status: 'invalid_state',
+      notes: 'x'.repeat(5000),
+      updatedAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Self-Assigned Admin Escalation',
+    operation: 'create',
+    path: '/admins/attacker_uid',
+    auth: { uid: 'attacker_uid', email: 'attacker@example.com', email_verified: true },
+    payload: {
+      email: 'attacker@example.com',
+      role: 'admin',
+      createdAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+] as const;

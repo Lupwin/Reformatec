@@ -1,0 +1,582 @@
+{
+  "entities": {
+    "Lead": {
+      "title": "Lead",
+      "description": "Solicitud de presupuesto de reforma enviada desde el formulario público de Reformatec.",
+      "type": "object",
+      "properties": {
+        "referenceId": {
+          "type": "string",
+          "description": "Código secuencial único de seguimiento (formato RF-YYYY-NNNN).",
+          "minLength": 12,
+          "maxLength": 14,
+          "pattern": "^RF-[0-9]{4}-[0-9]{4,6}$"
+        },
+        "sequenceNumber": {
+          "type": "integer",
+          "description": "Número correlativo anual asignado atómicamente (entero entre 1 y 999999)."
+        },
+        "year": {
+          "type": "integer",
+          "description": "Año natural del contador secuencial (entre 2024 y 2100)."
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "Tipo de reforma solicitada.",
+          "enum": [
+            "Reforma integral",
+            "Cocina",
+            "Baño",
+            "Local comercial",
+            "Instalaciones",
+            "Otros trabajos"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "description": "Localidad o código postal donde se realizará la reforma.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "surfaceM2": {
+          "type": "number",
+          "description": "Superficie aproximada en metros cuadrados (opcional, entre 1 y 10000)."
+        },
+        "timeline": {
+          "type": "string",
+          "description": "Plazo estimado de inicio de la reforma.",
+          "enum": [
+            "Lo antes posible",
+            "En 1-3 meses",
+            "En 3-6 meses",
+            "Solo estoy valorando opciones"
+          ]
+        },
+        "budget": {
+          "type": "string",
+          "description": "Rango de presupuesto orientativo.",
+          "enum": [
+            "Menos de 5.000 €",
+            "Entre 5.000 y 15.000 €",
+            "Entre 15.000 y 30.000 €",
+            "Más de 30.000 €",
+            "Todavía no lo sé"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "Descripción libre del proyecto de reforma.",
+          "minLength": 10,
+          "maxLength": 3000
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre del solicitante (dato personal protegido, solo accesible para administración).",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Teléfono de contacto (dato personal protegido, solo accesible para administración).",
+          "minLength": 7,
+          "maxLength": 30,
+          "pattern": "^[0-9+() .-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Correo electrónico de contacto (dato personal protegido, solo accesible para administración).",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "privacyAccepted": {
+          "type": "boolean",
+          "description": "Confirmación explícita de aceptación de la política de privacidad (siempre true)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Estado comercial de la solicitud en el panel interno.",
+          "enum": [
+            "nuevo",
+            "buscando_colaborador",
+            "presupuestado",
+            "cerrado"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Notas internas de seguimiento (solo administración).",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "collaboratorName": {
+          "type": "string",
+          "description": "Nombre de la empresa o profesional colaborador asignado (solo administración).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "quoteAmount": {
+          "type": "number",
+          "description": "Importe total del presupuesto enviado al cliente en euros (opcional, solo administración, entre 0 y 10000000)."
+        },
+        "commissionPercent": {
+          "type": "number",
+          "description": "Porcentaje de comisión pactado con la empresa colaboradora (opcional, solo administración, entre 0 y 100)."
+        },
+        "commissionAmount": {
+          "type": "number",
+          "description": "Ganancia bruta estimada en euros calculada a partir del importe y el porcentaje (opcional, solo administración, entre 0 y 10000000)."
+        },
+        "commissionStatus": {
+          "type": "string",
+          "description": "Estado de cobro de la comisión (opcional, solo administración).",
+          "enum": [
+            "pendiente",
+            "facturada",
+            "cobrada"
+          ]
+        },
+        "commissionPaidDate": {
+          "type": "string",
+          "description": "Fecha de facturación o cobro de la comisión en formato YYYY-MM-DD (opcional, solo administración).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "nextFollowUpDate": {
+          "type": "string",
+          "description": "Fecha de próximo seguimiento comercial en formato YYYY-MM-DD (opcional, solo administración).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "sentCollaborators": {
+          "type": "string",
+          "description": "Registro multilínea YYYY-MM-DD|Empresa|estado|nota de colaboradores a los que se envió la oportunidad (opcional, solo administración).",
+          "minLength": 0,
+          "maxLength": 3000
+        },
+        "attachmentsCount": {
+          "type": "integer",
+          "description": "Número de archivos adjuntos enviados en el formulario (0 a 3, solo referencia; los archivos llegan por correo)."
+        },
+        "closureReason": {
+          "type": "string",
+          "description": "Motivo de cierre cuando la solicitud está cerrada (opcional, solo administración).",
+          "enum": [
+            "ganada",
+            "precio",
+            "sin_respuesta",
+            "fuera_zona",
+            "cancelada"
+          ]
+        },
+        "collaboratorId": {
+          "type": "string",
+          "description": "ID del documento colaborador asignado para vincular estadísticas incluso si cambia el nombre comercial (opcional, solo administración).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "description": "Número de factura de la comisión emitida (ej. RF-2026-001, opcional, solo administración).",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "commissionBillingType": {
+          "type": "string",
+          "description": "Modalidad de cobro de la comisión para conciliación interna (opcional, solo administración).",
+          "enum": [
+            "facturable",
+            "efectivo"
+          ]
+        },
+        "quoteAddonsJson": {
+          "type": "string",
+          "description": "Lista JSON de ampliaciones o extras sumados al presupuesto inicial de la obra (solo administración).",
+          "minLength": 0,
+          "maxLength": 8000
+        },
+        "commissionPaymentsJson": {
+          "type": "string",
+          "description": "Lista JSON de pagos o certificaciones parciales de la comisión con su fecha, importe, modalidad, factura y estado (solo administración).",
+          "minLength": 0,
+          "maxLength": 12000
+        },
+        "source": {
+          "type": "string",
+          "description": "Origen o campaña de captación de la solicitud (ej. Calculadora, Instagram, SEO local).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en el momento de la creación."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor de la última actualización."
+        }
+      },
+      "required": [
+        "referenceId",
+        "sequenceNumber",
+        "year",
+        "serviceType",
+        "location",
+        "timeline",
+        "budget",
+        "description",
+        "name",
+        "phone",
+        "email",
+        "privacyAccepted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeadCounter": {
+      "title": "LeadCounter",
+      "description": "Contador secuencial anual sin datos personales para generar referencias correlativas RF-YYYY-NNNN de forma atómica.",
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "integer",
+          "description": "Año natural del contador (entre 2024 y 2100)."
+        },
+        "lastNumber": {
+          "type": "integer",
+          "description": "Último número correlativo asignado en ese año (entre 1 y 999999)."
+        },
+        "lastLeadId": {
+          "type": "string",
+          "description": "ID aleatorio del último documento creado en /leads dentro de la misma transacción.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor de la última incrementación."
+        }
+      },
+      "required": [
+        "year",
+        "lastNumber",
+        "lastLeadId",
+        "updatedAt"
+      ]
+    },
+    "Collaborator": {
+      "title": "Collaborator",
+      "description": "Empresa o profesional colaborador registrado públicamente o añadido por administración.",
+      "type": "object",
+      "properties": {
+        "companyName": {
+          "type": "string",
+          "description": "Nombre comercial o razón social de la empresa colaboradora.",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "contactName": {
+          "type": "string",
+          "description": "Persona de contacto.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Teléfono de contacto.",
+          "minLength": 7,
+          "maxLength": 30,
+          "pattern": "^[0-9+() .-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Correo electrónico de contacto.",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "provinces": {
+          "type": "string",
+          "description": "Provincias o zonas de actuación.",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "specialties": {
+          "type": "string",
+          "description": "Especialidades de reforma o instalaciones.",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "message": {
+          "type": "string",
+          "description": "Presentación opcional enviada por la empresa.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "internalNotes": {
+          "type": "string",
+          "description": "Notas internas de seguimiento (solo administración).",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "defaultCommissionPercent": {
+          "type": "number",
+          "description": "Porcentaje de comisión habitual acordado con este colaborador (opcional, solo administración, entre 0 y 100)."
+        },
+        "nextFollowUpDate": {
+          "type": "string",
+          "description": "Fecha de próximo seguimiento con el colaborador en formato YYYY-MM-DD (opcional, solo administración).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "website": {
+          "type": "string",
+          "description": "Web o perfil profesional de Instagram del colaborador (opcional).",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "entityType": {
+          "type": "string",
+          "description": "Tipo de perfil fiscal o profesional (opcional).",
+          "enum": [
+            "autonomo",
+            "empresa"
+          ]
+        },
+        "monthlyCapacity": {
+          "type": "string",
+          "description": "Capacidad orientativa de obras al mes (opcional).",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "hasInsurance": {
+          "type": "boolean",
+          "description": "Confirmación declarada de alta y seguro de RC en vigor (opcional)."
+        },
+        "insuranceExpiryDate": {
+          "type": "string",
+          "description": "Fecha de vencimiento del seguro de RC en formato YYYY-MM-DD (opcional, solo administración).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "source": {
+          "type": "string",
+          "description": "Origen o campaña de captación del colaborador (opcional).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "privacyAccepted": {
+          "type": "boolean",
+          "description": "Confirmación explícita de aceptación de la política de privacidad."
+        },
+        "status": {
+          "type": "string",
+          "description": "Estado del colaborador en el directorio interno.",
+          "enum": [
+            "nuevo",
+            "en_contacto",
+            "activo",
+            "descartado"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor de creación."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor de actualización."
+        }
+      },
+      "required": [
+        "companyName",
+        "contactName",
+        "phone",
+        "email",
+        "provinces",
+        "specialties",
+        "privacyAccepted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeadStatus": {
+      "title": "LeadStatus",
+      "description": "Estado público sin datos personales indexado por referencia secuencial (RF-YYYY-NNNN) para que el cliente consulte la fase de su solicitud.",
+      "type": "object",
+      "properties": {
+        "referenceId": {
+          "type": "string",
+          "description": "Código secuencial único (debe coincidir con el ID del documento).",
+          "minLength": 12,
+          "maxLength": 14,
+          "pattern": "^RF-[0-9]{4}-[0-9]{4,6}$"
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "Tipo de reforma solicitada.",
+          "enum": [
+            "Reforma integral",
+            "Cocina",
+            "Baño",
+            "Local comercial",
+            "Instalaciones",
+            "Otros trabajos"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "Fase actual de la solicitud.",
+          "enum": [
+            "nuevo",
+            "buscando_colaborador",
+            "presupuestado",
+            "cerrado"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización de estado."
+        }
+      },
+      "required": [
+        "referenceId",
+        "serviceType",
+        "status",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de administradores autorizados para acceder al panel interno de solicitudes.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Correo electrónico verificado del administrador.",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Rol administrativo.",
+          "enum": [
+            "admin"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de alta del administrador."
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "createdAt"
+      ]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Configuración pública editable de marca, textos, contacto, colores, datos legales, calculadora y módulos visibles para uso white-label.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "logoUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "businessMode": {
+          "type": "string",
+          "enum": ["intermediacion", "ejecucion_directa"]
+        },
+        "footerDescription": { "type": "string", "minLength": 0, "maxLength": 360 },
+        "serviceArea": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "schedule": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "whatsappNumber": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "whatsappDisplay": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "contactEmail": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "instagramHandle": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "goldColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "heroTitle": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "heroSubtitle": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "heroPrimaryCta": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "heroSecondaryCta": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "heroBullets": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "homeIntroEyebrow": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "homeIntroTitle": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "homeIntroBody": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "homeIntroNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "ctaTitle": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "ctaSubtitle": { "type": "string", "minLength": 0, "maxLength": 320 },
+        "legalOwnerName": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "legalOwnerId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "legalOwnerAddress": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "legalOwnerCity": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "showCollaborators": { "type": "boolean" },
+        "showCalculator": { "type": "boolean" },
+        "showStatusLookup": { "type": "boolean" },
+        "showWhatsApp": { "type": "boolean" },
+        "calculatorRatesJson": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandName", "primaryColor", "accentColor", "goldColor", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/leads/{leadId}": {
+      "schema": {
+        "$ref": "#/entities/Lead"
+      },
+      "description": "Solicitudes de presupuesto con datos personales aislados. Creación pública validada y lectura/gestión exclusiva para administradores verificados."
+    },
+    "/counters/{counterId}": {
+      "schema": {
+        "$ref": "#/entities/LeadCounter"
+      },
+      "description": "Contadores anuales (leads_YYYY) sin datos personales para numeración secuencial atómica."
+    },
+    "/collaborators/{collabId}": {
+      "schema": {
+        "$ref": "#/entities/Collaborator"
+      },
+      "description": "Directorio de empresas colaboradoras. Alta pública validada y lectura/gestión exclusiva para administración."
+    },
+    "/leadStatuses/{referenceId}": {
+      "schema": {
+        "$ref": "#/entities/LeadStatus"
+      },
+      "description": "Espejo público sin datos personales (referencia, tipo de reforma, fase y fecha) consultable únicamente por ID exacto."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Lista opcional de UIDs con permiso de administración adicional al correo principal verificado."
+    },
+    "/siteConfig/{configId}": {
+      "schema": {
+        "$ref": "#/entities/SiteConfig"
+      },
+      "description": "Configuración pública white-label del sitio web (solo documento 'public'). Lectura pública y edición exclusiva para administración."
+    }
+  }
+}

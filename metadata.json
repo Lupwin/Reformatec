@@ -1,0 +1,6 @@
+{
+  "name": "Reformatec | Soluciones para tu Reforma",
+  "description": "En Reformatec te ayudamos a encontrar empresas especializadas para tu reforma integral, cocina, baño o local comercial en Madrid, Alicante y toda España. Solicita presupuesto sin compromiso.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

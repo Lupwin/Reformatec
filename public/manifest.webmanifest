@@ -1,0 +1,22 @@
+{
+  "name": "Reformatec | Soluciones para tu Reforma",
+  "short_name": "Reformatec",
+  "description": "Conectamos proyectos de reforma con empresas colaboradoras en Madrid, Alicante y toda España.",
+  "lang": "es",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#14263D",
+  "theme_color": "#14263D",
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

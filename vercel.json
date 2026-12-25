@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/api/leads", "destination": "/api/lead" },
+    { "source": "/api/collaborators", "destination": "/api/collaborator" },
+    { "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
+  ]
+}
