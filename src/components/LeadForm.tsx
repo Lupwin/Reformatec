@@ -16,7 +16,6 @@ import {
 import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useState } from 'react';
 import {
   BUDGET_OPTIONS,
-  LEGAL_OWNER,
   MUNICIPALITY_SUGGESTIONS,
   SERVICE_OPTIONS,
   type ServiceOption,
@@ -26,6 +25,7 @@ import {
 import { createLeadWithSequentialRef } from '../services/leadsStore';
 import { getLeadAttribution } from '../utils/attribution';
 import { prepareLeadAttachment } from '../utils/imageCompression';
+import { useSiteConfig } from './SiteConfigProvider';
 
 const DRAFT_STORAGE_KEY = 'reformatec_lead_draft_v1';
 const MAX_ATTACHMENTS = 3;
@@ -79,6 +79,19 @@ export function LeadForm({
   onOpenPrivacy,
   onNavigate,
 }: LeadFormProps) {
+  const { config: siteConfig } = useSiteConfig();
+  const legalOwnerName = siteConfig.legalOwnerName.trim() || siteConfig.brandName;
+  const legalOwnerId = siteConfig.legalOwnerId.trim();
+  const legalOwnerCity = siteConfig.legalOwnerCity.trim();
+  const legalContactEmail = siteConfig.contactEmail.trim() || SITE_CONFIG.contactEmail;
+  const legalOwnerDetails = [
+    siteConfig.brandName,
+    legalOwnerId ? `NIF / NIE / CIF ${legalOwnerId}` : '',
+    legalOwnerCity,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   const [location, setLocation] = useState(locationPrefill);
   const [surfaceM2, setSurfaceM2] = useState(surfaceM2Prefill || '');
   const [timeline, setTimeline] = useState<string>(TIMELINE_OPTIONS[1]);
@@ -1014,13 +1027,13 @@ export function LeadForm({
       >
         <p className="font-semibold text-[#14263D]">Información básica sobre protección de datos</p>
         <p className="mt-1.5">
-          <strong>Responsable:</strong> {LEGAL_OWNER.fullName} ({LEGAL_OWNER.brandName}, NIE{' '}
-          {LEGAL_OWNER.nie}, {LEGAL_OWNER.city}). <strong>Finalidad:</strong> gestionar tu solicitud
-          de presupuesto y ponerte en contacto con empresas colaboradoras que puedan valorar tu
-          reforma. <strong>Destinatarios:</strong> los datos estrictamente necesarios podrán
-          comunicarse a empresas colaboradoras del sector para responder a tu petición.{' '}
+          <strong>Responsable:</strong> {legalOwnerName}
+          {legalOwnerDetails ? ` (${legalOwnerDetails})` : ''}. <strong>Finalidad:</strong> gestionar
+          tu solicitud de presupuesto y ponerte en contacto con empresas colaboradoras que puedan
+          valorar tu reforma. <strong>Destinatarios:</strong> los datos estrictamente necesarios
+          podrán comunicarse a empresas colaboradoras del sector para responder a tu petición.{' '}
           <strong>Derechos:</strong> acceso, rectificación, supresión y demás derechos reconocidos
-          en el RGPD escribiendo a {LEGAL_OWNER.email}.
+          en el RGPD escribiendo a {legalContactEmail}.
         </p>
 
         <label className="mt-3.5 flex cursor-pointer items-start gap-3">

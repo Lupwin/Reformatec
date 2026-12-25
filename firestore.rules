@@ -280,6 +280,16 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidLeadCounterAdmin(data, counterId) {
+      return data.keys().hasAll(['year', 'lastNumber', 'lastLeadId', 'updatedAt'])
+        && data.keys().hasOnly(['year', 'lastNumber', 'lastLeadId', 'updatedAt'])
+        && (data.year is int && data.year >= 2024 && data.year <= 2100)
+        && counterId == ('leads_' + string(data.year))
+        && (data.lastNumber is int && data.lastNumber >= 0 && data.lastNumber <= 999999)
+        && isValidId(data.lastLeadId)
+        && data.updatedAt == request.time;
+    }
+
     function isLeadSyncedForCounter(counterData) {
       let afterLead = getAfter(/databases/$(database)/documents/leads/$(counterData.lastLeadId)).data;
       return !exists(/databases/$(database)/documents/leads/$(counterData.lastLeadId))
@@ -494,21 +504,38 @@ service cloud.firestore {
       allow get: if isValidLeadCounterId(counterId);
       allow list: if isAdmin();
 
-      allow create: if isValidLeadCounterId(counterId)
-        && isValidLeadCounter(incoming(), counterId)
-        && incoming().lastNumber == 1
-        && isLeadSyncedForCounter(incoming());
+      allow create: if isValidLeadCounterId(counterId) && (
+        (isAdmin() && isValidLeadCounterAdmin(incoming(), counterId))
+        || (
+          isValidLeadCounter(incoming(), counterId)
+          && incoming().lastNumber == 1
+          && isLeadSyncedForCounter(incoming())
+        )
+      );
 
-      allow update: if isValidLeadCounterId(counterId)
-        && isValidLeadCounter(incoming(), counterId)
-        && incoming().year == existing().year
-        && incoming().lastNumber == existing().lastNumber + 1
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'lastNumber',
-          'lastLeadId',
-          'updatedAt'
-        ])
-        && isLeadSyncedForCounter(incoming());
+      allow update: if isValidLeadCounterId(counterId) && (
+        (
+          isAdmin()
+          && isValidLeadCounterAdmin(incoming(), counterId)
+          && incoming().year == existing().year
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastNumber',
+            'lastLeadId',
+            'updatedAt'
+          ])
+        )
+        || (
+          isValidLeadCounter(incoming(), counterId)
+          && incoming().year == existing().year
+          && incoming().lastNumber == existing().lastNumber + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastNumber',
+            'lastLeadId',
+            'updatedAt'
+          ])
+          && isLeadSyncedForCounter(incoming())
+        )
+      );
 
       allow delete: if isValidLeadCounterId(counterId) && isAdmin();
     }

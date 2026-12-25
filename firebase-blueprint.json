@@ -251,7 +251,7 @@
         },
         "lastNumber": {
           "type": "integer",
-          "description": "Último número correlativo asignado en ese año (entre 1 y 999999)."
+          "description": "Último número correlativo asignado en ese año (entero entre 0 y 999999; 0 hace que la siguiente solicitud empiece en 1)."
         },
         "lastLeadId": {
           "type": "string",

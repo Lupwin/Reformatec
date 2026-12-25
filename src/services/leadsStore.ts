@@ -16,6 +16,7 @@ import {
   startAfter,
   type Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
@@ -930,6 +931,134 @@ export async function deleteAdminLead(leadId: string, referenceId?: string): Pro
       // Ignore if status mirror didn't exist for legacy leads
     }
   }
+}
+
+export interface AdminLeadCounterInfo {
+  year: number;
+  counterId: string;
+  lastNumber: number;
+  nextNumber: number;
+  exists: boolean;
+}
+
+export async function getAdminLeadCounter(year = getCurrentMadridYear()): Promise<AdminLeadCounterInfo> {
+  const safeYear = Math.min(2100, Math.max(2024, Math.trunc(year)));
+  const counterId = `leads_${safeYear}`;
+  try {
+    const snap = await getDoc(doc(db, 'counters', counterId));
+    const lastNumber = snap.exists() ? Math.max(0, Math.trunc(Number(snap.data()?.lastNumber || 0))) : 0;
+    return {
+      year: safeYear,
+      counterId,
+      lastNumber,
+      nextNumber: lastNumber + 1,
+      exists: snap.exists(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `counters/${counterId}`);
+  }
+}
+
+export async function setAdminNextLeadNumber(
+  nextNumber: number,
+  year = getCurrentMadridYear(),
+): Promise<AdminLeadCounterInfo> {
+  const safeYear = Math.min(2100, Math.max(2024, Math.trunc(year)));
+  const parsedNext = Math.trunc(nextNumber);
+  if (!Number.isFinite(parsedNext) || parsedNext < 1 || parsedNext > 999999) {
+    throw new Error('El número inicial debe ser un entero entre 1 y 999999.');
+  }
+  const counterId = `leads_${safeYear}`;
+  const lastNumber = parsedNext - 1;
+  try {
+    await setDoc(doc(db, 'counters', counterId), {
+      year: safeYear,
+      lastNumber,
+      lastLeadId: 'admin_reset',
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      year: safeYear,
+      counterId,
+      lastNumber,
+      nextNumber: parsedNext,
+      exists: true,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `counters/${counterId}`);
+  }
+}
+
+async function deleteAllDocsInCollection(collectionName: string): Promise<number> {
+  let totalDeleted = 0;
+  const maxBatches = 50;
+  for (let i = 0; i < maxBatches; i++) {
+    const snap = await getDocs(query(collection(db, collectionName), limit(250)));
+    if (snap.empty) break;
+    const batch = writeBatch(db);
+    snap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
+    await batch.commit();
+    totalDeleted += snap.size;
+    if (snap.size < 250) break;
+  }
+  return totalDeleted;
+}
+
+export interface PurgeAdminDataOptions {
+  deleteLeads: boolean;
+  deleteCollaborators: boolean;
+  resetCounter: boolean;
+  year?: number;
+}
+
+export interface PurgeAdminDataResult {
+  deletedLeads: number;
+  deletedStatuses: number;
+  deletedCollaborators: number;
+  counterResetToYear?: number;
+}
+
+export async function purgeAdminData(
+  options: PurgeAdminDataOptions,
+): Promise<PurgeAdminDataResult> {
+  let deletedLeads = 0;
+  let deletedStatuses = 0;
+  let deletedCollaborators = 0;
+  let counterResetToYear: number | undefined;
+
+  if (options.deleteLeads) {
+    try {
+      deletedLeads = await deleteAllDocsInCollection('leads');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'leads');
+    }
+    try {
+      deletedStatuses = await deleteAllDocsInCollection('leadStatuses');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'leadStatuses');
+    }
+  }
+
+  if (options.deleteCollaborators) {
+    try {
+      deletedCollaborators = await deleteAllDocsInCollection('collaborators');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'collaborators');
+    }
+  }
+
+  if (options.resetCounter) {
+    const targetYear = options.year ?? getCurrentMadridYear();
+    await setAdminNextLeadNumber(1, targetYear);
+    counterResetToYear = targetYear;
+  }
+
+  return {
+    deletedLeads,
+    deletedStatuses,
+    deletedCollaborators,
+    counterResetToYear,
+  };
 }
 
 export function buildCollaboratorSummary(lead: LeadRecord): string {

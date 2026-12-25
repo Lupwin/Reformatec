@@ -1356,7 +1356,17 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           />
         )}
 
-        {activeTab === 'web' && <SiteConfigView onNotify={showToast} />}
+        {activeTab === 'web' && (
+          <SiteConfigView
+            onNotify={showToast}
+            onDataPurged={() => {
+              setSelectedLead(null);
+              setSelectedCollab(null);
+              void loadLeads();
+              void loadCollaborators();
+            }}
+          />
+        )}
       </main>
 
       {/* Modals & Drawers */}

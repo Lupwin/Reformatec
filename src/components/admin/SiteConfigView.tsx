@@ -19,6 +19,7 @@ import {
   saveAdminSiteConfig,
 } from '../../services/siteConfigStore';
 import { useSiteConfig } from '../SiteConfigProvider';
+import { AdminDataTools } from './AdminDataTools';
 
 const RATE_ROWS: { key: keyof CalculatorRatesMap; label: string }[] = [
   { key: 'integral', label: 'Reforma integral' },
@@ -27,7 +28,13 @@ const RATE_ROWS: { key: keyof CalculatorRatesMap; label: string }[] = [
   { key: 'local', label: 'Local / oficina' },
 ];
 
-export function SiteConfigView({ onNotify }: { onNotify?: (msg: string) => void }) {
+export function SiteConfigView({
+  onNotify,
+  onDataPurged,
+}: {
+  onNotify?: (msg: string) => void;
+  onDataPurged?: () => void;
+}) {
   const { config, setConfigLocal, refreshConfig } = useSiteConfig();
   const [draft, setDraft] = useState<EditableSiteConfig>(config);
   const [saving, setSaving] = useState(false);
@@ -149,6 +156,7 @@ export function SiteConfigView({ onNotify }: { onNotify?: (msg: string) => void 
   const sectionClass = 'space-y-4 border border-[#14263D]/12 bg-white p-5';
 
   return (
+    <>
     <form onSubmit={(e) => void handleSave(e)} className="space-y-5">
       {/* Top toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border border-[#14263D]/12 bg-white p-4">
@@ -585,6 +593,11 @@ export function SiteConfigView({ onNotify }: { onNotify?: (msg: string) => void 
           <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
             6. Datos legales del titular
           </h3>
+          <p className="text-[11px] text-[#5a6470]">
+            Estos datos se muestran automáticamente en el Aviso legal, Política de privacidad y en
+            la <em>Información básica sobre protección de datos</em> de los formularios de clientes y
+            colaboradores.
+          </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-[#14263D]">
@@ -717,5 +730,8 @@ export function SiteConfigView({ onNotify }: { onNotify?: (msg: string) => void 
         </button>
       </div>
     </form>
+
+    <AdminDataTools onNotify={onNotify} onDataPurged={onDataPurged} />
+    </>
   );
 }

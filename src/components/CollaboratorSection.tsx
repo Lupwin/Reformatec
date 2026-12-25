@@ -1,6 +1,6 @@
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronDown, Loader2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { LEGAL_OWNER } from '../config/site';
+import { SITE_CONFIG } from '../config/site';
 import {
   type CollaboratorEntityType,
   createPublicCollaborator,
@@ -8,6 +8,7 @@ import {
   ENTITY_TYPE_OPTIONS,
 } from '../services/collaboratorsStore';
 import { getLeadAttribution } from '../utils/attribution';
+import { useSiteConfig } from './SiteConfigProvider';
 
 interface CollaboratorSectionProps {
   onOpenPrivacy: () => void;
@@ -20,6 +21,19 @@ export function CollaboratorSection({
   defaultOpen = false,
   standalone = false,
 }: CollaboratorSectionProps) {
+  const { config: siteConfig } = useSiteConfig();
+  const legalOwnerName = siteConfig.legalOwnerName.trim() || siteConfig.brandName;
+  const legalOwnerId = siteConfig.legalOwnerId.trim();
+  const legalOwnerCity = siteConfig.legalOwnerCity.trim();
+  const legalContactEmail = siteConfig.contactEmail.trim() || SITE_CONFIG.contactEmail;
+  const legalOwnerDetails = [
+    siteConfig.brandName,
+    legalOwnerId ? `NIF / NIE / CIF ${legalOwnerId}` : '',
+    legalOwnerCity,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   const [formOpen, setFormOpen] = useState(defaultOpen || standalone);
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
@@ -406,13 +420,13 @@ export function CollaboratorSection({
                 <div className="mt-5 border border-[#14263D]/10 bg-[#F5F6F7] p-4 text-xs leading-relaxed text-[#333333]">
                   <p className="font-semibold text-[#14263D]">Información básica sobre protección de datos</p>
                   <p className="mt-1.5">
-                    <strong>Responsable:</strong> {LEGAL_OWNER.fullName} ({LEGAL_OWNER.brandName}, NIE{' '}
-                    {LEGAL_OWNER.nie}, {LEGAL_OWNER.city}). <strong>Finalidad:</strong> valorar el
-                    alta en la red de colaboradores y contactarte cuando surjan proyectos acordes a
-                    tu zona y especialidad. <strong>Destinatarios:</strong> no se ceden a terceros
-                    ajenos a la gestión comercial de las solicitudes. <strong>Derechos:</strong>{' '}
-                    acceso, rectificación, supresión y demás derechos RGPD escribiendo a{' '}
-                    {LEGAL_OWNER.email}.
+                    <strong>Responsable:</strong> {legalOwnerName}
+                    {legalOwnerDetails ? ` (${legalOwnerDetails})` : ''}.{' '}
+                    <strong>Finalidad:</strong> valorar el alta en la red de colaboradores y
+                    contactarte cuando surjan proyectos acordes a tu zona y especialidad.{' '}
+                    <strong>Destinatarios:</strong> no se ceden a terceros ajenos a la gestión
+                    comercial de las solicitudes. <strong>Derechos:</strong> acceso, rectificación,
+                    supresión y demás derechos RGPD escribiendo a {legalContactEmail}.
                   </p>
                   <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-xs text-[#14263D]">
                     <input
