@@ -9,7 +9,7 @@ import {
   getRecipientEmail,
   loadEmailLogoBuffer,
   normalizeGmailAppPassword,
-} from './leadService.ts';
+} from './leadService.js';
 
 const DEFAULT_REFORMATEC_WA = '34614445268';
 

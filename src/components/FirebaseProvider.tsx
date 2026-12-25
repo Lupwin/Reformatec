@@ -97,6 +97,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       await signInWithPopup(auth, googleProvider);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
@@ -106,7 +107,28 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         );
         return;
       }
-      setAuthError('No se pudo iniciar sesión con Google. Vuelve a intentarlo.');
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Este dominio (${host || 'actual'}) no está autorizado en Firebase Authentication. Añádelo en Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+        return;
+      }
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'El acceso con Google no está habilitado en Firebase Console → Authentication → Sign-in method.',
+        );
+        return;
+      }
+      if (code === 'auth/network-request-failed') {
+        setAuthError(
+          'Error de red al conectar con Google/Firebase. Comprueba tu conexión o bloqueadores de anuncios.',
+        );
+        return;
+      }
+      console.error('Google Sign-In error:', code || err);
+      setAuthError(
+        `No se pudo iniciar sesión con Google${code ? ` (${code})` : ''}. Vuelve a intentarlo.`,
+      );
     }
   }, []);
 
