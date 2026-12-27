@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { type LegalDocKey } from '../config/site';
+import { hasActiveTracking, requestOpenCookieBanner } from '../utils/analytics';
 import { useSiteConfig } from './SiteConfigProvider';
 
 export const LEGAL_DOC_TITLES: Record<LegalDocKey, string> = {
@@ -146,15 +147,33 @@ export function LegalDocumentContent({ doc }: { doc: LegalDocKey }) {
       </section>
       <section>
         <h3 className="text-base font-bold text-[#14263D]">2. Estado actual de cookies</h3>
-        <p className="mt-2">
-          Actualmente esta web emplea únicamente almacenamiento técnico local necesario para el
-          funcionamiento de la navegación, conservar temporalmente el borrador de tu solicitud en
-          curso y recordar la procedencia técnica de la visita (por ejemplo, si llegaste desde una
-          página de servicio o calculadora). No utiliza cookies publicitarias ni herramientas de
-          seguimiento invasivas de terceros. En caso de incorporar analítica o marketing en el
-          futuro, se habilitará previamente el correspondiente panel de consentimiento conforme a la
-          guía de la AEPD.
-        </p>
+        {hasActiveTracking(config.tracking) ? (
+          <div className="mt-2 space-y-2.5">
+            <p>
+              Esta web emplea almacenamiento técnico local necesario para el funcionamiento de la
+              navegación y, únicamente si lo aceptas de forma expresa en el aviso de cookies,
+              herramientas de analítica y medición de campañas (Google Analytics / Google Ads) con
+              el fin de evaluar visitas y solicitudes enviadas.
+            </p>
+            <button
+              type="button"
+              onClick={requestOpenCookieBanner}
+              className="inline-flex cursor-pointer border border-[#14263D]/25 bg-[#F5F6F7] px-3.5 py-2 text-xs font-semibold text-[#14263D] transition-colors hover:border-[#C69A57] hover:bg-white"
+            >
+              Cambiar preferencias de cookies
+            </button>
+          </div>
+        ) : (
+          <p className="mt-2">
+            Actualmente esta web emplea únicamente almacenamiento técnico local necesario para el
+            funcionamiento de la navegación, conservar temporalmente el borrador de tu solicitud en
+            curso y recordar la procedencia técnica de la visita (por ejemplo, si llegaste desde una
+            página de servicio o calculadora). No utiliza cookies publicitarias ni herramientas de
+            seguimiento invasivas de terceros. En caso de incorporar analítica o marketing en el
+            futuro, se habilitará previamente el correspondiente panel de consentimiento conforme a
+            la guía de la AEPD.
+          </p>
+        )}
       </section>
       <section>
         <h3 className="text-base font-bold text-[#14263D]">3. Cómo desactivar las cookies</h3>

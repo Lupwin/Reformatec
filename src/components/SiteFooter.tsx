@@ -1,6 +1,8 @@
 import { Instagram, Mail, MessageCircle } from 'lucide-react';
-import { type MouseEvent } from 'react';
-import { type LegalDocKey, SEO_LANDING_PAGES } from '../config/site';
+import { type MouseEvent, useMemo } from 'react';
+import { type LegalDocKey } from '../config/site';
+import { buildAllSeoLandingPages } from '../services/siteConfigStore';
+import { hasActiveTracking, requestOpenCookieBanner } from '../utils/analytics';
 import { useSiteConfig } from './SiteConfigProvider';
 
 interface SiteFooterProps {
@@ -8,8 +10,32 @@ interface SiteFooterProps {
   onOpenLegal?: (doc: LegalDocKey) => void;
 }
 
+const FOOTER_PRIMARY_ZONE_SLUGS = [
+  '/reformas-madrid',
+  '/reformas-alcobendas',
+  '/reformas-colmenar-viejo',
+  '/reformas-alicante',
+  '/reformas-elche',
+  '/reformas-valencia',
+  '/reformas-malaga',
+  '/reformas-marbella',
+];
+
 export function SiteFooter({ onNavigate }: SiteFooterProps) {
   const { config, whatsappUrl, instagramUrl } = useSiteConfig();
+  const allSeoPages = useMemo(
+    () => buildAllSeoLandingPages(config.serviceZones, config.brandName),
+    [config.serviceZones, config.brandName],
+  );
+  const primaryZonaPages = useMemo(() => {
+    const allZonaPages = allSeoPages.filter((p) => p.kind === 'zona');
+    const featured = FOOTER_PRIMARY_ZONE_SLUGS.map((slug) =>
+      allZonaPages.find((p) => p.slug === slug),
+    ).filter((p): p is (typeof allZonaPages)[number] => Boolean(p));
+    const featuredSet = new Set(featured.map((p) => p.slug));
+    const fallback = allZonaPages.filter((p) => !featuredSet.has(p.slug));
+    return [...featured, ...fallback].slice(0, 8);
+  }, [allSeoPages]);
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>, path: string) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -162,6 +188,17 @@ export function SiteFooter({ onNavigate }: SiteFooterProps) {
                   Política de cookies
                 </a>
               </li>
+              {hasActiveTracking(config.tracking) && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={requestOpenCookieBanner}
+                    className="cursor-pointer transition-colors hover:text-[#005AA7]"
+                  >
+                    Configurar cookies
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -214,22 +251,7 @@ export function SiteFooter({ onNavigate }: SiteFooterProps) {
           <div>
             <p className="font-bold text-[#14263D]">Reformas por zona</p>
             <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-2 text-[#5a6470]">
-              {SEO_LANDING_PAGES.filter((p) => p.kind === 'zona').map((page) => (
-                <a
-                  key={page.slug}
-                  href={page.slug}
-                  onClick={(e) => handleLinkClick(e, page.slug)}
-                  className="transition-colors hover:text-[#005AA7]"
-                >
-                  Reformas en {page.shortLabel}
-                </a>
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="font-bold text-[#14263D]">Tipos de reforma</p>
-            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-2 text-[#5a6470]">
-              {SEO_LANDING_PAGES.filter((p) => p.kind === 'servicio').map((page) => (
+              {primaryZonaPages.map((page) => (
                 <a
                   key={page.slug}
                   href={page.slug}
@@ -239,6 +261,30 @@ export function SiteFooter({ onNavigate }: SiteFooterProps) {
                   {page.shortLabel}
                 </a>
               ))}
+              <a
+                href="/zonas"
+                onClick={(e) => handleLinkClick(e, '/zonas')}
+                className="font-semibold text-[#14263D] transition-colors hover:text-[#005AA7]"
+              >
+                Ver todas las zonas →
+              </a>
+            </div>
+          </div>
+          <div>
+            <p className="font-bold text-[#14263D]">Tipos de reforma</p>
+            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-2 text-[#5a6470]">
+              {allSeoPages
+                .filter((p) => p.kind === 'servicio')
+                .map((page) => (
+                  <a
+                    key={page.slug}
+                    href={page.slug}
+                    onClick={(e) => handleLinkClick(e, page.slug)}
+                    className="transition-colors hover:text-[#005AA7]"
+                  >
+                    {page.shortLabel}
+                  </a>
+                ))}
             </div>
           </div>
         </div>

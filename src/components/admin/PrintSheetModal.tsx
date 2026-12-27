@@ -4,6 +4,7 @@ import {
   LEAD_STATUS_LABELS,
   type LeadRecord,
 } from '../../services/leadsStore';
+import { useSiteConfig } from '../SiteConfigProvider';
 import { formatDate, formatEur } from './adminUtils';
 
 interface PrintSheetModalProps {
@@ -12,6 +13,7 @@ interface PrintSheetModalProps {
 }
 
 export function PrintSheetModal({ lead, onClose }: PrintSheetModalProps) {
+  const { config } = useSiteConfig();
   const [includePii, setIncludePii] = useState(false);
 
   useEffect(() => {
@@ -61,7 +63,7 @@ export function PrintSheetModal({ lead, onClose }: PrintSheetModalProps) {
           <div className="flex items-start justify-between border-b-2 border-[#C69A57] pb-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wide text-[#a67c3c]">
-                Reformatec · Ficha de proyecto
+                {config.brandName} · Ficha de proyecto
               </p>
               <h3 className="mt-1 text-2xl font-bold">{lead.serviceType}</h3>
               <p className="text-sm text-[#5a6470]">{lead.location}</p>

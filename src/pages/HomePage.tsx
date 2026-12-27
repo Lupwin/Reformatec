@@ -13,8 +13,9 @@ import { CtaBanner } from '../components/CtaBanner';
 import { RealProjectsSection } from '../components/RealProjectsSection';
 import { SafeImage } from '../components/SafeImage';
 import { GUIDE_ARTICLES } from '../config/guides';
-import { COLLAB_TRUST_CRITERIA, IMAGES, MAIN_SERVICES, SERVICE_ZONES } from '../config/site';
+import { COLLAB_TRUST_CRITERIA, IMAGES, MAIN_SERVICES } from '../config/site';
 import { useSiteConfig } from '../components/SiteConfigProvider';
+import { isCatchAllZone, resolveZonePageSlug } from '../services/siteConfigStore';
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
@@ -33,8 +34,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
     onNavigate(path);
   };
 
-  const madridZones = SERVICE_ZONES.filter((z) => z.region === 'madrid' && Boolean(z.slug));
-  const levanteZones = SERVICE_ZONES.filter((z) => z.region === 'levante' && Boolean(z.slug));
+  const areaLabel = siteConfig.serviceArea.trim() || 'Madrid, Alicante y toda España';
+  const madridZones = siteConfig.serviceZones.filter((z) => z.region === 'madrid');
+  const levanteZones = siteConfig.serviceZones.filter((z) => z.region === 'levante');
+  const malagaZones = siteConfig.serviceZones.filter((z) => z.region === 'malaga');
+  const otherCustomZones = siteConfig.serviceZones.filter(
+    (z) => z.region === 'otros' && !isCatchAllZone(z),
+  );
   const featuredGuides = GUIDE_ARTICLES.slice(0, 3);
 
   return (
@@ -219,8 +225,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 Selecciona tu zona
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-[#5a6470] sm:text-base">
-                Actividad principal en la Comunidad de Madrid y Alicante, con valoración de
-                proyectos en cualquier provincia de España.
+                Zonas de actuación: {areaLabel}.
               </p>
             </div>
             <a
@@ -234,53 +239,129 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </div>
 
           <div className="mt-10 space-y-10">
-            <div>
-              <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
-                Comunidad de Madrid
-              </h3>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {madridZones.map((zone) => (
-                  <a
-                    key={zone.id}
-                    href={zone.slug!}
-                    onClick={(e) => handleLinkClick(e, zone.slug!)}
-                    className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
-                        {zone.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#5a6470]">{zone.note}</p>
-                    </div>
-                    <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
-                  </a>
-                ))}
+            {madridZones.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
+                  Comunidad de Madrid
+                </h3>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {madridZones.map((zone) => {
+                    const target = resolveZonePageSlug(zone) || '/contacto';
+                    return (
+                      <a
+                        key={zone.id}
+                        href={target}
+                        onClick={(e) => handleLinkClick(e, target)}
+                        className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
+                            {zone.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#5a6470]">
+                            {zone.note || 'Consultar disponibilidad'}
+                          </p>
+                        </div>
+                        <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
+                      </a>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div>
-              <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
-                Comunidad Valenciana
-              </h3>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {levanteZones.map((zone) => (
-                  <a
-                    key={zone.id}
-                    href={zone.slug!}
-                    onClick={(e) => handleLinkClick(e, zone.slug!)}
-                    className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
-                        {zone.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#5a6470]">{zone.note}</p>
-                    </div>
-                    <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
-                  </a>
-                ))}
+            {levanteZones.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
+                  Comunidad Valenciana
+                </h3>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {levanteZones.map((zone) => {
+                    const target = resolveZonePageSlug(zone) || '/contacto';
+                    return (
+                      <a
+                        key={zone.id}
+                        href={target}
+                        onClick={(e) => handleLinkClick(e, target)}
+                        className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
+                            {zone.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#5a6470]">
+                            {zone.note || 'Consultar disponibilidad'}
+                          </p>
+                        </div>
+                        <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
+                      </a>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
+
+            {malagaZones.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
+                  Provincia de Málaga
+                </h3>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {malagaZones.map((zone) => {
+                    const target = resolveZonePageSlug(zone) || '/contacto';
+                    return (
+                      <a
+                        key={zone.id}
+                        href={target}
+                        onClick={(e) => handleLinkClick(e, target)}
+                        className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
+                            {zone.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#5a6470]">
+                            {zone.note || 'Consultar disponibilidad'}
+                          </p>
+                        </div>
+                        <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {otherCustomZones.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-[#a67c3c]">
+                  Otras zonas destacadas
+                </h3>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {otherCustomZones.map((zone) => {
+                    const target = resolveZonePageSlug(zone) || '/contacto';
+                    return (
+                      <a
+                        key={zone.id}
+                        href={target}
+                        onClick={(e) => handleLinkClick(e, target)}
+                        className="group flex items-center justify-between border border-[#14263D]/12 bg-[#F5F6F7] px-5 py-4 transition-colors hover:border-[#C69A57] hover:bg-white"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#14263D] group-hover:text-[#005AA7]">
+                            {zone.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#5a6470]">
+                            {zone.note || 'Consultar disponibilidad'}
+                          </p>
+                        </div>
+                        <MapPin className="h-4 w-4 shrink-0 text-[#a67c3c]" aria-hidden="true" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -290,14 +371,19 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-10">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold tracking-wide text-[#a67c3c]">
-              Criterios de intermediación
+              {siteConfig.businessMode === 'ejecucion_directa'
+                ? 'Nuestra forma de trabajar'
+                : 'Criterios de intermediación'}
             </p>
             <h2 className="mt-2.5 text-3xl font-bold leading-tight tracking-[-0.015em] text-[#14263D]">
-              Qué cuidamos al conectarte con un colaborador
+              {siteConfig.businessMode === 'ejecucion_directa'
+                ? 'Qué cuidamos en cada proyecto de reforma'
+                : 'Qué cuidamos al conectarte con un colaborador'}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#5a6470] sm:text-base">
-              Preferimos trabajar con pocos profesionales adecuados antes que compartir tu teléfono
-              de forma masiva.
+              {siteConfig.businessMode === 'ejecucion_directa'
+                ? 'Trabajamos con presupuestos claros por escrito, materiales acordados y comunicación directa durante toda la obra.'
+                : 'Preferimos trabajar con pocos profesionales adecuados antes que compartir tu teléfono de forma masiva.'}
             </p>
           </div>
           <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">

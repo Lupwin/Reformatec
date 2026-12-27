@@ -680,6 +680,8 @@ service cloud.firestore {
           'showStatusLookup',
           'showWhatsApp',
           'calculatorRatesJson',
+          'serviceZonesJson',
+          'trackingConfigJson',
           'updatedAt'
         ])
         && (data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80)
@@ -731,6 +733,10 @@ service cloud.firestore {
         && (!('showWhatsApp' in data) || data.showWhatsApp is bool)
         && (!('calculatorRatesJson' in data)
           || (data.calculatorRatesJson is string && data.calculatorRatesJson.size() <= 4000))
+        && (!('serviceZonesJson' in data)
+          || (data.serviceZonesJson is string && data.serviceZonesJson.size() <= 8000))
+        && (!('trackingConfigJson' in data)
+          || (data.trackingConfigJson is string && data.trackingConfigJson.size() <= 1000))
         && data.updatedAt == request.time;
     }
 

@@ -193,7 +193,7 @@ export interface ServiceZoneItem {
   id: string;
   name: string;
   note: string;
-  region: 'madrid' | 'levante' | 'otros';
+  region: 'madrid' | 'levante' | 'malaga' | 'otros';
   slug?: string;
 }
 
@@ -283,6 +283,27 @@ export const SERVICE_ZONES: ServiceZoneItem[] = [
     slug: '/reformas-valencia',
   },
   {
+    id: 'malaga',
+    name: 'Málaga',
+    note: 'Capital y provincia',
+    region: 'malaga',
+    slug: '/reformas-malaga',
+  },
+  {
+    id: 'marbella',
+    name: 'Marbella',
+    note: 'Costa del Sol · Málaga',
+    region: 'malaga',
+    slug: '/reformas-marbella',
+  },
+  {
+    id: 'mijas',
+    name: 'Mijas',
+    note: 'Costa del Sol · Málaga',
+    region: 'malaga',
+    slug: '/reformas-mijas',
+  },
+  {
     id: 'otros-madrid',
     name: 'Otros municipios de Madrid',
     note: 'Consultar disponibilidad',
@@ -352,6 +373,8 @@ export const MUNICIPALITY_SUGGESTIONS = [
   'Valencia (46001)',
   'Barcelona (08001)',
   'Málaga (29001)',
+  'Marbella (29601)',
+  'Mijas (29650)',
   'Sevilla (41001)',
   'Bilbao (48001)',
   'Zaragoza (50001)',
@@ -679,6 +702,72 @@ export const SEO_LANDING_PAGES: SeoLandingPage[] = [
     imageAlt: 'Vivienda reformada luminosa ideal para Valencia',
     defaultService: 'Reforma integral',
     defaultLocation: 'Valencia',
+  },
+  {
+    slug: '/reformas-malaga',
+    kind: 'zona',
+    shortLabel: 'Málaga',
+    metaTitle: 'Reformas en Málaga | Reformatec',
+    eyebrow: 'Provincia de Málaga',
+    title: 'Reformas en Málaga con empresas colaboradoras especializadas',
+    subtitle:
+      'Conectamos tu solicitud con empresas colaboradoras para reformas integrales, cocinas, baños y locales en Málaga capital y provincia.',
+    description:
+      'Cuéntanos el tipo de reforma, los metros aproximados y la zona de Málaga donde se encuentra tu vivienda o negocio. Revisamos tu caso para localizar profesionales adecuados.',
+    highlights: [
+      'Pisos, viviendas unifamiliares y locales en Málaga capital',
+      'Reformas integrales, cocinas, baños e instalaciones',
+      'Seguimiento claro con número de referencia propio',
+      'Solicitud gratuita y presupuesto directo con la empresa ejecutora',
+    ],
+    image: IMAGES.integral,
+    imageAlt: 'Vivienda luminosa reformada en Málaga',
+    defaultService: 'Reforma integral',
+    defaultLocation: 'Málaga',
+  },
+  {
+    slug: '/reformas-marbella',
+    kind: 'zona',
+    shortLabel: 'Marbella',
+    metaTitle: 'Reformas en Marbella | Reformatec',
+    eyebrow: 'Costa del Sol · Málaga',
+    title: 'Reformas en Marbella para viviendas, villas y locales comerciales',
+    subtitle:
+      'Te ayudamos a contactar con empresas colaboradoras especializadas en reformas integrales, cocinas, baños y exteriores en Marbella y alrededores.',
+    description:
+      'Ya sea una residencia habitual, una vivienda vacacional o un espacio comercial en Marbella, San Pedro Alcántara o Puerto Banús, organizamos el primer contacto sin llamadas masivas.',
+    highlights: [
+      'Apartamentos, villas y segundas residencias en Marbella',
+      'Cocinas, baños, climatización e instalaciones completas',
+      'Posibilidad de adjuntar planos o fotografías en la solicitud',
+      'Contrato y garantía directos con la empresa colaboradora',
+    ],
+    image: IMAGES.hero,
+    imageAlt: 'Salón contemporáneo reformado ideal para vivienda en Marbella',
+    defaultService: 'Reforma integral',
+    defaultLocation: 'Marbella',
+  },
+  {
+    slug: '/reformas-mijas',
+    kind: 'zona',
+    shortLabel: 'Mijas',
+    metaTitle: 'Reformas en Mijas | Reformatec',
+    eyebrow: 'Costa del Sol · Málaga',
+    title: 'Reformas en Mijas con atención cercana y presupuesto claro',
+    subtitle:
+      'Facilitamos el contacto con empresas colaboradoras para renovar tu vivienda, cocina, baño o local en Mijas Pueblo, Las Lagunas y La Cala de Mijas.',
+    description:
+      'Indícanos en qué núcleo de Mijas está el inmueble, la superficie aproximada y cuándo quieres empezar para buscar un colaborador disponible acorde a tu proyecto.',
+    highlights: [
+      'Cobertura en Mijas Pueblo, Las Lagunas y La Cala de Mijas',
+      'Reformas integrales, renovaciones parciales e instalaciones',
+      'Ahorro de tiempo en la búsqueda de profesionales disponibles',
+      'Presupuesto sin compromiso con la empresa ejecutora',
+    ],
+    image: IMAGES.kitchen,
+    imageAlt: 'Cocina luminosa reformada ideal para vivienda en Mijas',
+    defaultService: 'Reforma integral',
+    defaultLocation: 'Mijas',
   },
   {
     slug: '/reformas-integrales',

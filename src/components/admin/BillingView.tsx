@@ -31,6 +31,7 @@ import {
   serializeCommissionPayments,
   updateAdminLead,
 } from '../../services/leadsStore';
+import { useSiteConfig } from '../SiteConfigProvider';
 import {
   exportBillingToCsv,
   formatEur,
@@ -79,6 +80,7 @@ export function BillingView({
   onOpenLead,
   onLeadUpdated,
 }: BillingViewProps) {
+  const { config: siteConfig } = useSiteConfig();
   const currentYear = new Date().getFullYear();
   const detailSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -513,7 +515,7 @@ export function BillingView({
     });
     const label =
       selectedQuarter === 'todos' ? `${selectedYear}` : `${selectedYear}-T${selectedQuarter}`;
-    exportBillingToCsv(rows, label);
+    exportBillingToCsv(rows, label, siteConfig.brandName);
   };
 
   const periodLabel =

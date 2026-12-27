@@ -23,6 +23,7 @@ import {
   TIMELINE_OPTIONS,
 } from '../config/site';
 import { createLeadWithSequentialRef } from '../services/leadsStore';
+import { trackLeadConversion } from '../utils/analytics';
 import { getLeadAttribution } from '../utils/attribution';
 import { prepareLeadAttachment } from '../utils/imageCompression';
 import { useSiteConfig } from './SiteConfigProvider';
@@ -80,6 +81,8 @@ export function LeadForm({
   onNavigate,
 }: LeadFormProps) {
   const { config: siteConfig } = useSiteConfig();
+  const isDirect = siteConfig.businessMode === 'ejecucion_directa';
+  const waDigits = (siteConfig.whatsappNumber || SITE_CONFIG.whatsappNumber).replace(/\D/g, '');
   const legalOwnerName = siteConfig.legalOwnerName.trim() || siteConfig.brandName;
   const legalOwnerId = siteConfig.legalOwnerId.trim();
   const legalOwnerCity = siteConfig.legalOwnerCity.trim();
@@ -438,13 +441,19 @@ export function LeadForm({
       const payload = await response.json().catch(() => null);
 
       if (response.ok && payload?.sent === true) {
+        const finalRefId =
+          savedReferenceId ||
+          (typeof payload?.referenceId === 'string' ? payload.referenceId : undefined);
+        trackLeadConversion(siteConfig.tracking, {
+          serviceType: selectedService,
+          location: location.trim(),
+          referenceId: finalRefId,
+        });
         setFeedback({
           type: 'success',
           message:
             'Hemos recibido tu solicitud. Revisaremos la información de tu proyecto para estudiar cómo podemos ayudarte.',
-          referenceId:
-            savedReferenceId ||
-            (typeof payload?.referenceId === 'string' ? payload.referenceId : undefined),
+          referenceId: finalRefId,
           clientConfirmationSent: Boolean(payload?.clientConfirmationSent),
           dbWarning: dbWriteFailed,
         });
@@ -518,7 +527,7 @@ export function LeadForm({
           <CheckCircle2 className="mt-0.5 h-7 w-7 shrink-0 text-[#15803d]" aria-hidden="true" />
           <div>
             <h3 className="text-2xl font-bold text-[#14263D]">
-              ¡Gracias por contactar con Reformatec!
+              ¡Gracias por contactar con {siteConfig.brandName}!
             </h3>
             <p className="mt-3 text-base leading-relaxed text-[#333333]">
               {feedback.message}
@@ -541,8 +550,9 @@ export function LeadForm({
               </p>
             )}
             <p className="mt-4 text-sm text-[#5a6470]">
-              Recuerda que Reformatec facilita el contacto con empresas colaboradoras y que la
-              solicitud inicial es gratuita y sin compromiso.
+              {isDirect
+                ? `Recuerda que en ${siteConfig.brandName} elaboramos tu presupuesto de forma gratuita y sin compromiso.`
+                : `Recuerda que ${siteConfig.brandName} facilita el contacto con empresas colaboradoras y que la solicitud inicial es gratuita y sin compromiso.`}
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               {feedback.referenceId && !feedback.dbWarning && (
@@ -575,7 +585,7 @@ export function LeadForm({
   }
 
   const formattedSummary = [
-    'Hola, he rellenado el formulario en la web de Reformatec:',
+    `Hola, he rellenado el formulario en la web de ${siteConfig.brandName}:`,
     ...(feedback?.referenceId ? [`Referencia: ${feedback.referenceId}`] : []),
     '',
     `Tipo de reforma: ${selectedService}`,
@@ -590,13 +600,13 @@ export function LeadForm({
     `Email: ${email.trim()}`,
   ].join('\n');
 
-  const prefilledMailto = `mailto:${SITE_CONFIG.contactEmail}?subject=${encodeURIComponent(
-    `[Reformatec] Solicitud: ${selectedService} — ${location.trim() || 'España'}${
+  const prefilledMailto = `mailto:${legalContactEmail}?subject=${encodeURIComponent(
+    `[${siteConfig.brandName}] Solicitud: ${selectedService} — ${location.trim() || 'España'}${
       feedback?.referenceId ? ` (${feedback.referenceId})` : ''
     }`,
   )}&body=${encodeURIComponent(formattedSummary)}`;
 
-  const prefilledWhatsapp = `https://wa.me/${SITE_CONFIG.whatsappNumber}?text=${encodeURIComponent(
+  const prefilledWhatsapp = `https://wa.me/${waDigits}?text=${encodeURIComponent(
     formattedSummary,
   )}`;
 
@@ -1028,10 +1038,21 @@ export function LeadForm({
         <p className="font-semibold text-[#14263D]">Información básica sobre protección de datos</p>
         <p className="mt-1.5">
           <strong>Responsable:</strong> {legalOwnerName}
-          {legalOwnerDetails ? ` (${legalOwnerDetails})` : ''}. <strong>Finalidad:</strong> gestionar
-          tu solicitud de presupuesto y ponerte en contacto con empresas colaboradoras que puedan
-          valorar tu reforma. <strong>Destinatarios:</strong> los datos estrictamente necesarios
-          podrán comunicarse a empresas colaboradoras del sector para responder a tu petición.{' '}
+          {legalOwnerDetails ? ` (${legalOwnerDetails})` : ''}.{' '}
+          {isDirect ? (
+            <>
+              <strong>Finalidad:</strong> gestionar tu solicitud de presupuesto y contactar contigo
+              para valorar y planificar tu reforma. <strong>Destinatarios:</strong> no cedemos tus
+              datos a terceros con fines comerciales, salvo obligación legal.{' '}
+            </>
+          ) : (
+            <>
+              <strong>Finalidad:</strong> gestionar tu solicitud de presupuesto y ponerte en contacto
+              con empresas colaboradoras que puedan valorar tu reforma.{' '}
+              <strong>Destinatarios:</strong> los datos estrictamente necesarios podrán comunicarse a
+              empresas colaboradoras del sector para responder a tu petición.{' '}
+            </>
+          )}
           <strong>Derechos:</strong> acceso, rectificación, supresión y demás derechos reconocidos
           en el RGPD escribiendo a {legalContactEmail}.
         </p>
@@ -1060,7 +1081,9 @@ export function LeadForm({
             >
               Política de privacidad
             </button>{' '}
-            para que Reformatec gestione mi solicitud y pueda facilitarla a empresas colaboradoras.
+            {isDirect
+              ? `para que ${siteConfig.brandName} gestione mi solicitud y me envíe presupuesto.`
+              : `para que ${siteConfig.brandName} gestione mi solicitud y pueda facilitarla a empresas colaboradoras.`}
           </span>
         </label>
         {fieldErrors.privacyAccepted && (

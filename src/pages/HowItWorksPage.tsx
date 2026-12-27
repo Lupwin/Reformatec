@@ -2,6 +2,7 @@ import { ArrowRight, CheckSquare, ChevronDown } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 import { CtaBanner } from '../components/CtaBanner';
 import { PageHeader } from '../components/PageHeader';
+import { useSiteConfig } from '../components/SiteConfigProvider';
 import { PRE_REFORM_CHECKLIST } from '../config/guides';
 import { FAQ_ITEMS, PROCESS_STEPS, WHY_CHOOSE_ITEMS } from '../config/site';
 
@@ -10,6 +11,10 @@ interface HowItWorksPageProps {
 }
 
 export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
+  const { config } = useSiteConfig();
+  const isDirect = config.businessMode === 'ejecucion_directa';
+  const withBrand = (text: string) =>
+    config.brandName === 'Reformatec' ? text : text.replace(/Reformatec/g, config.brandName);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>, path: string) => {
@@ -24,7 +29,11 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Cómo funciona' }]}
         eyebrow="Proceso transparente"
         title="Tu reforma en 4 sencillos pasos"
-        subtitle="Te ayudamos a dar el primer paso sin perder tiempo llamando a varias empresas. Así funciona nuestro servicio de intermediación comercial."
+        subtitle={
+          isDirect
+            ? `Te acompañamos desde el primer contacto hasta la entrega final. Así trabajamos en ${config.brandName}.`
+            : 'Te ayudamos a dar el primer paso sin perder tiempo llamando a varias empresas. Así funciona nuestro servicio de intermediación comercial.'
+        }
         onNavigate={onNavigate}
       />
 
@@ -45,8 +54,9 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
 
           <div className="mt-12 flex flex-col items-start justify-between gap-6 border-t border-[#14263D]/10 pt-8 md:flex-row md:items-center">
             <p className="max-w-2xl text-xs leading-relaxed text-[#5a6470]">
-              Reformatec facilita el contacto con empresas colaboradoras. Los presupuestos, contratos
-              y trabajos son responsabilidad de la empresa contratada por el cliente.
+              {isDirect
+                ? `En ${config.brandName} elaboramos tu presupuesto detallado por escrito y coordinamos cada fase de tu reforma.`
+                : `${config.brandName} facilita el contacto con empresas colaboradoras. Los presupuestos, contratos y trabajos son responsabilidad de la empresa contratada por el cliente.`}
             </p>
             <button
               type="button"
@@ -65,7 +75,7 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
         <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-10">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold tracking-wide text-[#a67c3c]">
-              Por qué elegir Reformatec
+              Por qué elegir {config.brandName}
             </p>
             <h2 className="mt-2.5 text-3xl font-bold leading-tight tracking-[-0.015em] text-[#14263D]">
               Encontrar profesionales para tu reforma, más fácil
@@ -144,22 +154,24 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
               Resolvemos tus dudas antes de empezar
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-[#5a6470]">
-              Transparencia desde el primer contacto sobre cómo funciona Reformatec.
+              Transparencia desde el primer contacto sobre cómo funciona {config.brandName}.
             </p>
           </div>
 
           <div className="divide-y divide-[#14263D]/12 border-y border-[#14263D]/12 lg:col-span-8">
             {FAQ_ITEMS.map((item, idx) => {
               const isOpen = openFaqIndex === idx;
+              const question = withBrand(item.question);
+              const answer = withBrand(item.answer);
               return (
-                <div key={item.question}>
+                <div key={question}>
                   <button
                     type="button"
                     onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
                     aria-expanded={isOpen}
                     className="flex min-h-[60px] w-full cursor-pointer items-center justify-between gap-4 py-5 text-left transition-colors hover:text-[#005AA7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#005AA7]"
                   >
-                    <span className="text-base font-semibold text-[#14263D]">{item.question}</span>
+                    <span className="text-base font-semibold text-[#14263D]">{question}</span>
                     <ChevronDown
                       className={`h-5 w-5 shrink-0 text-[#a67c3c] transition-transform duration-200 ${
                         isOpen ? 'rotate-180' : ''
@@ -169,7 +181,7 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
                   </button>
                   {isOpen && (
                     <div className="pb-5 pr-8 text-sm leading-relaxed text-[#333333] sm:text-base">
-                      {item.answer}
+                      {answer}
                     </div>
                   )}
                 </div>
@@ -180,6 +192,7 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
       </section>
 
       {/* Link to collaborators page */}
+      {config.showCollaborators && (
       <section className="border-t border-[#14263D]/10 bg-[#F5F6F7] py-14">
         <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-10">
           <div className="flex flex-col items-start justify-between gap-6 border border-[#14263D]/12 bg-white p-7 sm:p-9 lg:flex-row lg:items-center">
@@ -206,6 +219,7 @@ export function HowItWorksPage({ onNavigate }: HowItWorksPageProps) {
           </div>
         </div>
       </section>
+      )}
 
       <CtaBanner onAction={() => onNavigate('/contacto')} />
     </>

@@ -7,22 +7,32 @@ import {
   Mail,
   MessageCircle,
 } from 'lucide-react';
-import { type MouseEvent, useEffect, useState } from 'react';
+import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import {
-  SEO_LANDING_PAGES,
   type SeoLandingPage,
   type ServiceOption,
   SITE_CONFIG,
 } from '../config/site';
+import { buildAllSeoLandingPages } from '../services/siteConfigStore';
 import { LeadForm } from './LeadForm';
 import { SafeImage } from './SafeImage';
+import { useSiteConfig } from './SiteConfigProvider';
 
-export function buildSeoLandingFaqs(page: SeoLandingPage) {
+import { type BusinessMode } from '../services/siteConfigStore';
+
+export function buildSeoLandingFaqs(
+  page: SeoLandingPage,
+  brandName: string = SITE_CONFIG.brandName,
+  businessMode: BusinessMode = 'intermediacion',
+) {
+  const isDirect = businessMode === 'ejecucion_directa';
   if (page.kind === 'zona') {
     return [
       {
-        question: `¿Reformatec realiza directamente reformas en ${page.shortLabel}?`,
-        answer: `No. En Reformatec facilitamos el contacto con empresas colaboradoras que trabajan en ${page.shortLabel} y alrededores. Los presupuestos, contratos y la ejecución corresponden siempre a la empresa contratada.`,
+        question: `¿${brandName} realiza directamente reformas en ${page.shortLabel}?`,
+        answer: isDirect
+          ? `Sí. En ${brandName} preparamos presupuestos detallados y ejecutamos proyectos de reforma en ${page.shortLabel} y alrededores con nuestro equipo y profesionales coordinados.`
+          : `No. En ${brandName} facilitamos el contacto con empresas colaboradoras que trabajan en ${page.shortLabel} y alrededores. Los presupuestos, contratos y la ejecución corresponden siempre a la empresa contratada.`,
       },
       {
         question: `¿Tiene algún coste pedir presupuesto para una reforma en ${page.shortLabel}?`,
@@ -31,7 +41,9 @@ export function buildSeoLandingFaqs(page: SeoLandingPage) {
       },
       {
         question: `¿Qué tipos de proyectos atendéis en ${page.shortLabel}?`,
-        answer: `Gestionamos solicitudes de reformas integrales, cocinas, baños, locales comerciales e instalaciones (electricidad, fontanería, pintura, tarimas, ventanas o climatización) según disponibilidad de colaboradores en ${page.shortLabel}.`,
+        answer: isDirect
+          ? `Atendemos reformas integrales, cocinas, baños, locales comerciales e instalaciones (electricidad, fontanería, pintura, tarimas, ventanas o climatización) en ${page.shortLabel}.`
+          : `Gestionamos solicitudes de reformas integrales, cocinas, baños, locales comerciales e instalaciones (electricidad, fontanería, pintura, tarimas, ventanas o climatización) según disponibilidad de colaboradores en ${page.shortLabel}.`,
       },
     ];
   }
@@ -61,9 +73,14 @@ interface SeoLandingViewProps {
 }
 
 export function SeoLandingView({ page, onNavigate, onOpenPrivacy }: SeoLandingViewProps) {
+  const { config: siteConfig } = useSiteConfig();
   const [selectedService, setSelectedService] = useState<ServiceOption>(page.defaultService);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const localFaqs = buildSeoLandingFaqs(page);
+  const allSeoPages = useMemo(
+    () => buildAllSeoLandingPages(siteConfig.serviceZones, siteConfig.brandName),
+    [siteConfig.serviceZones, siteConfig.brandName],
+  );
+  const localFaqs = buildSeoLandingFaqs(page, siteConfig.brandName, siteConfig.businessMode);
 
   useEffect(() => {
     setSelectedService(page.defaultService);
@@ -78,10 +95,10 @@ export function SeoLandingView({ page, onNavigate, onOpenPrivacy }: SeoLandingVi
 
   const parentLabel = page.kind === 'zona' ? 'Zonas' : 'Servicios';
   const parentPath = page.kind === 'zona' ? '/zonas' : '/servicios';
-  const relatedSameKind = SEO_LANDING_PAGES.filter(
+  const relatedSameKind = allSeoPages.filter(
     (item) => item.kind === page.kind && item.slug !== page.slug,
   );
-  const relatedOtherKind = SEO_LANDING_PAGES.filter((item) => item.kind !== page.kind);
+  const relatedOtherKind = allSeoPages.filter((item) => item.kind !== page.kind);
 
   return (
     <>
@@ -203,8 +220,9 @@ export function SeoLandingView({ page, onNavigate, onOpenPrivacy }: SeoLandingVi
               )}
             </div>
             <p className="mt-6 text-xs leading-relaxed text-[#5a6470]">
-              Reformatec es un servicio de intermediación comercial que facilita el contacto con
-              empresas colaboradoras; no ejecuta obras directamente.
+              {siteConfig.businessMode === 'ejecucion_directa'
+                ? `${siteConfig.brandName} gestiona y presupuesta directamente tu proyecto de reforma con atención personalizada.`
+                : `${siteConfig.brandName} es un servicio de intermediación comercial que facilita el contacto con empresas colaboradoras; no ejecuta obras directamente.`}
             </p>
           </div>
 

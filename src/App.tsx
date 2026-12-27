@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { CookieBanner } from './components/CookieBanner';
 import { Header } from './components/Header';
 import { LegalModal } from './components/LegalModal';
 import { buildSeoLandingFaqs, SeoLandingView } from './components/SeoLandingView';
@@ -6,7 +7,8 @@ import { SiteFooter } from './components/SiteFooter';
 import { useSiteConfig } from './components/SiteConfigProvider';
 import { WhatsAppWidget } from './components/WhatsAppWidget';
 import { GUIDE_ARTICLES } from './config/guides';
-import { type LegalDocKey, SEO_LANDING_PAGES, type ServiceOption } from './config/site';
+import { type LegalDocKey, type ServiceOption } from './config/site';
+import { buildAllSeoLandingPages } from './services/siteConfigStore';
 import { CalculatorPage } from './pages/CalculatorPage';
 import { CollaboratorsPage } from './pages/CollaboratorsPage';
 import { ContactPage } from './pages/ContactPage';
@@ -130,7 +132,11 @@ export default function App() {
     };
   }, []);
 
-  const activeSeoPage = SEO_LANDING_PAGES.find((item) => item.slug === pathname);
+  const allSeoPages = useMemo(
+    () => buildAllSeoLandingPages(siteConfig.serviceZones, siteConfig.brandName),
+    [siteConfig.serviceZones, siteConfig.brandName],
+  );
+  const activeSeoPage = allSeoPages.find((item) => item.slug === pathname);
   const activeGuideArticle = GUIDE_ARTICLES.find((item) => item.slug === pathname);
   const activeLegalRoute = LEGAL_ROUTE_MAP[pathname];
   const isKnownRoute = Boolean(activeSeoPage || activeGuideArticle || PAGE_SEO[pathname]);
@@ -160,7 +166,7 @@ export default function App() {
           { name: parentName, path: parentPath },
           { name: activeSeoPage.shortLabel, path: activeSeoPage.slug },
         ],
-        faqs: buildSeoLandingFaqs(activeSeoPage),
+        faqs: buildSeoLandingFaqs(activeSeoPage, brand, siteConfig.businessMode),
       });
       return;
     }
@@ -204,7 +210,14 @@ export default function App() {
       path: pathname,
       noindex: true,
     });
-  }, [pathname, activeSeoPage, activeGuideArticle, showAdmin, siteConfig.brandName]);
+  }, [
+    pathname,
+    activeSeoPage,
+    activeGuideArticle,
+    showAdmin,
+    siteConfig.brandName,
+    siteConfig.businessMode,
+  ]);
 
   const navigate = (targetPath: string) => {
     const qIdx = targetPath.indexOf('?');
@@ -256,8 +269,8 @@ export default function App() {
     navigate('/contacto?origen=calculadora');
   };
 
-  const handleUnlistedZone = () => {
-    setLocationPrefill('');
+  const handleUnlistedZone = (zoneName?: string) => {
+    setLocationPrefill(typeof zoneName === 'string' ? zoneName : '');
     navigate('/contacto');
   };
 
@@ -364,6 +377,8 @@ export default function App() {
         onClose={() => setActiveLegalDoc(null)}
         onSelectDoc={setActiveLegalDoc}
       />
+
+      <CookieBanner onOpenCookiesPolicy={() => setActiveLegalDoc('cookies')} />
     </div>
   );
 }

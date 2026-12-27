@@ -1,6 +1,7 @@
 import { MessageCircle, X } from 'lucide-react';
-import { useState } from 'react';
-import { SEO_LANDING_PAGES } from '../config/site';
+import { useMemo, useState } from 'react';
+import { type SeoLandingPage } from '../config/site';
+import { buildAllSeoLandingPages } from '../services/siteConfigStore';
 import { useSiteConfig } from './SiteConfigProvider';
 
 interface WhatsAppWidgetProps {
@@ -8,10 +9,14 @@ interface WhatsAppWidgetProps {
   onGoToForm: () => void;
 }
 
-function buildContextualWhatsAppMessage(brandName: string, path?: string): string {
+function buildContextualWhatsAppMessage(
+  brandName: string,
+  allSeoPages: SeoLandingPage[],
+  path?: string,
+): string {
   const defaultMsg = `Hola, he visitado la web de ${brandName} y me gustaría solicitar información para una reforma.`;
   if (!path) return defaultMsg;
-  const landing = SEO_LANDING_PAGES.find((page) => page.slug === path);
+  const landing = allSeoPages.find((page) => page.slug === path);
   if (landing) {
     if (landing.kind === 'zona') {
       return `Hola, he visitado la página de reformas en ${landing.shortLabel} en ${brandName} y me gustaría pedir información para mi proyecto.`;
@@ -36,6 +41,10 @@ function buildContextualWhatsAppMessage(brandName: string, path?: string): strin
 export function WhatsAppWidget({ currentPath, onGoToForm }: WhatsAppWidgetProps) {
   const { config } = useSiteConfig();
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const allSeoPages = useMemo(
+    () => buildAllSeoLandingPages(config.serviceZones, config.brandName),
+    [config.serviceZones, config.brandName],
+  );
 
   if (!config.showWhatsApp) return null;
 
@@ -44,7 +53,7 @@ export function WhatsAppWidget({ currentPath, onGoToForm }: WhatsAppWidgetProps)
 
   if (waDigits.length >= 9) {
     const href = `https://wa.me/${waDigits}?text=${encodeURIComponent(
-      buildContextualWhatsAppMessage(config.brandName, currentPath),
+      buildContextualWhatsAppMessage(config.brandName, allSeoPages, currentPath),
     )}`;
     return (
       <a
@@ -107,7 +116,7 @@ export function WhatsAppWidget({ currentPath, onGoToForm }: WhatsAppWidgetProps)
         type="button"
         onClick={() => setNoticeOpen((v) => !v)}
         aria-expanded={noticeOpen}
-        aria-label="Hablar por WhatsApp con Reformatec"
+        aria-label={`Hablar por WhatsApp con ${config.brandName}`}
         className="inline-flex h-12 cursor-pointer items-center gap-2.5 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white shadow-lg transition-transform duration-150 hover:scale-[1.03] hover:bg-[#166534] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#14263D] focus-visible:ring-offset-2 sm:h-13 sm:px-5"
       >
         <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />

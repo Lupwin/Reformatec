@@ -1,7 +1,8 @@
 import { RotateCcw, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useSiteConfig } from '../SiteConfigProvider';
 import {
-  DEFAULT_WA_TEMPLATES,
+  getDefaultWaTemplates,
   saveWaTemplates,
   type WaTemplatesConfig,
 } from './adminUtils';
@@ -41,6 +42,8 @@ const TEMPLATE_FIELDS: { key: Exclude<keyof WaTemplatesConfig, 'senderName'>; la
 ];
 
 export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalProps) {
+  const { config } = useSiteConfig();
+  const brandDefaults = getDefaultWaTemplates(config.brandName, config.businessMode);
   const [draft, setDraft] = useState<WaTemplatesConfig>(templates);
 
   useEffect(() => {
@@ -53,12 +56,12 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
 
   const handleSave = () => {
     const cleaned: WaTemplatesConfig = {
-      senderName: draft.senderName.trim() || DEFAULT_WA_TEMPLATES.senderName,
-      firstContact: draft.firstContact.trim() || DEFAULT_WA_TEMPLATES.firstContact,
-      followUp: draft.followUp.trim() || DEFAULT_WA_TEMPLATES.followUp,
-      askPhotos: draft.askPhotos.trim() || DEFAULT_WA_TEMPLATES.askPhotos,
-      collabPitch: draft.collabPitch.trim() || DEFAULT_WA_TEMPLATES.collabPitch,
-      invoiceReminder: draft.invoiceReminder.trim() || DEFAULT_WA_TEMPLATES.invoiceReminder,
+      senderName: draft.senderName.trim() || brandDefaults.senderName,
+      firstContact: draft.firstContact.trim() || brandDefaults.firstContact,
+      followUp: draft.followUp.trim() || brandDefaults.followUp,
+      askPhotos: draft.askPhotos.trim() || brandDefaults.askPhotos,
+      collabPitch: draft.collabPitch.trim() || brandDefaults.collabPitch,
+      invoiceReminder: draft.invoiceReminder.trim() || brandDefaults.invoiceReminder,
     };
     saveWaTemplates(cleaned);
     onSave(cleaned);
@@ -103,7 +106,7 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
               type="text"
               value={draft.senderName}
               onChange={(e) => setDraft((p) => ({ ...p, senderName: e.target.value }))}
-              placeholder="Ej. Lupwin de Reformatec"
+              placeholder={`Ej. María de ${config.brandName}`}
               className="w-full border border-[#14263D]/20 px-3 py-2 text-sm text-[#14263D] focus:border-[#005AA7] focus:outline-none"
             />
           </div>
@@ -127,7 +130,7 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#14263D]/10 bg-[#F5F6F7] px-6 py-3.5">
           <button
             type="button"
-            onClick={() => setDraft(DEFAULT_WA_TEMPLATES)}
+            onClick={() => setDraft(brandDefaults)}
             className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/20 bg-white px-3 py-2 text-xs font-semibold text-[#5a6470] hover:text-[#14263D]"
           >
             <RotateCcw className="h-3.5 w-3.5" />

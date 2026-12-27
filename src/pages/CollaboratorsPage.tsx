@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { CollaboratorSection } from '../components/CollaboratorSection';
 import { PageHeader } from '../components/PageHeader';
+import { useSiteConfig } from '../components/SiteConfigProvider';
 
 interface CollaboratorsPageProps {
   onNavigate: (path: string) => void;
@@ -87,6 +88,7 @@ const PARTNER_FAQS = [
 ] as const;
 
 export function CollaboratorsPage({ onNavigate, onOpenPrivacy }: CollaboratorsPageProps) {
+  const { config } = useSiteConfig();
   const scrollToForm = () => {
     document.getElementById('colaboradores')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -107,7 +109,7 @@ export function CollaboratorsPage({ onNavigate, onOpenPrivacy }: CollaboratorsPa
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold tracking-wide text-[#a67c3c]">
-                Por qué colaborar con Reformatec
+                Por qué colaborar con {config.brandName}
               </p>
               <h2 className="mt-2.5 text-3xl font-bold leading-tight text-[#14263D]">
                 Más proyectos cualificados, menos tiempo comercial

@@ -204,6 +204,24 @@ export const ROUTE_SEO_MAP: Record<string, RouteSeoMeta> = {
       'Atendemos solicitudes de reformas integrales, cocinas, baños y locales en Valencia capital y provincia según disponibilidad.',
     canonicalPath: '/reformas-valencia',
   },
+  '/reformas-malaga': {
+    title: 'Reformas en Málaga | Reformatec',
+    description:
+      'Conectamos tu solicitud con empresas colaboradoras para reformas integrales, cocinas, baños y locales en Málaga capital y provincia.',
+    canonicalPath: '/reformas-malaga',
+  },
+  '/reformas-marbella': {
+    title: 'Reformas en Marbella | Reformatec',
+    description:
+      'Te ayudamos a contactar con empresas colaboradoras especializadas en reformas integrales, villas, cocinas, baños y locales en Marbella.',
+    canonicalPath: '/reformas-marbella',
+  },
+  '/reformas-mijas': {
+    title: 'Reformas en Mijas | Reformatec',
+    description:
+      'Facilitamos el contacto con empresas colaboradoras para reformas integrales, cocinas, baños y locales en Mijas Pueblo, Las Lagunas y La Cala.',
+    canonicalPath: '/reformas-mijas',
+  },
   '/reformas-integrales': {
     title: 'Reformas integrales | Reformatec',
     description:

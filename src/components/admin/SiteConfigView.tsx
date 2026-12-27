@@ -1,21 +1,34 @@
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
+  ChevronDown,
+  ClipboardList,
   Download,
+  ExternalLink,
   Loader2,
+  MapPin,
   Palette,
+  Plus,
   RotateCcw,
   Save,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
+import { type ServiceZoneItem } from '../../config/site';
 import {
   type BusinessMode,
+  buildZoneSlug,
   type CalculatorRatesMap,
+  createServiceZoneId,
   DEFAULT_EDITABLE_SITE_CONFIG,
   type EditableSiteConfig,
+  isCatchAllZone,
   mergeSiteConfig,
   resetAdminSiteConfig,
+  resolveZonePageSlug,
+  sanitizeServiceZoneSlug,
   saveAdminSiteConfig,
 } from '../../services/siteConfigStore';
 import { useSiteConfig } from '../SiteConfigProvider';
@@ -41,10 +54,72 @@ export function SiteConfigView({
   const [resetting, setResetting] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [newZoneName, setNewZoneName] = useState('');
+  const [newZoneNote, setNewZoneNote] = useState('');
+  const [newZoneRegion, setNewZoneRegion] = useState<ServiceZoneItem['region']>('otros');
+  const [newZoneSlug, setNewZoneSlug] = useState('');
+  const [checklistOpen, setChecklistOpen] = useState(false);
 
   useEffect(() => {
     setDraft(config);
   }, [config]);
+
+  const handleAddZone = () => {
+    const cleanName = newZoneName.trim().slice(0, 80);
+    if (!cleanName) return;
+    const explicitSlug = sanitizeServiceZoneSlug(newZoneSlug);
+    const autoSlug =
+      explicitSlug ||
+      (!isCatchAllZone({ name: cleanName, region: newZoneRegion })
+        ? buildZoneSlug(cleanName) || undefined
+        : undefined);
+    const nextItem: ServiceZoneItem = {
+      id: createServiceZoneId(cleanName),
+      name: cleanName,
+      note: newZoneNote.trim().slice(0, 120) || 'Consultar disponibilidad',
+      region: newZoneRegion,
+      ...(autoSlug ? { slug: autoSlug } : {}),
+    };
+    setDraft((prev) => ({
+      ...prev,
+      serviceZones: [...prev.serviceZones, nextItem],
+    }));
+    setNewZoneName('');
+    setNewZoneNote('');
+    setNewZoneSlug('');
+    setFeedback(null);
+  };
+
+  const handleUpdateZone = (
+    id: string,
+    patch: Partial<Pick<ServiceZoneItem, 'name' | 'note' | 'region' | 'slug'>>,
+  ) => {
+    setDraft((prev) => ({
+      ...prev,
+      serviceZones: prev.serviceZones.map((z) => {
+        if (z.id !== id) return z;
+        const next: ServiceZoneItem = { ...z, ...patch };
+        if ('slug' in patch) {
+          const cleanSlug = sanitizeServiceZoneSlug(patch.slug);
+          if (cleanSlug) {
+            next.slug = cleanSlug;
+          } else {
+            delete next.slug;
+          }
+        }
+        return next;
+      }),
+    }));
+    setFeedback(null);
+  };
+
+  const handleRemoveZone = (id: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      serviceZones: prev.serviceZones.filter((z) => z.id !== id),
+    }));
+    setFeedback(null);
+  };
 
   const updateField = <K extends keyof EditableSiteConfig>(
     key: K,
@@ -120,6 +195,18 @@ export function SiteConfigView({
             ? parsed.calculatorRatesJson
             : parsed.calculatorRates
               ? JSON.stringify(parsed.calculatorRates)
+              : undefined,
+        serviceZonesJson:
+          typeof parsed.serviceZonesJson === 'string'
+            ? parsed.serviceZonesJson
+            : Array.isArray(parsed.serviceZones)
+              ? JSON.stringify(parsed.serviceZones)
+              : undefined,
+        trackingConfigJson:
+          typeof parsed.trackingConfigJson === 'string'
+            ? parsed.trackingConfigJson
+            : parsed.tracking
+              ? JSON.stringify(parsed.tracking)
               : undefined,
       };
       const merged = mergeSiteConfig(normalized);
@@ -350,8 +437,17 @@ export function SiteConfigView({
                 type="text"
                 value={draft.serviceArea}
                 onChange={(e) => updateField('serviceArea', e.target.value)}
+                placeholder="Madrid, Alicante, Málaga y toda España"
                 className={inputClass}
               />
+              <p className="mt-1 text-[11px] text-[#5a6470]">
+                Se muestra como título en <strong>Zonas</strong>:{' '}
+                <em className="text-[#14263D]">
+                  {/^reformas\s+en\s+/i.test(draft.serviceArea.trim())
+                    ? draft.serviceArea.trim()
+                    : `Reformas en ${draft.serviceArea.trim() || 'Madrid, Alicante y toda España'}`}
+                </em>
+              </p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#14263D]">
@@ -685,6 +781,278 @@ export function SiteConfigView({
         </section>
       </div>
 
+      {/* Editable service zones */}
+      <section className={sectionClass}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#a67c3c]" />
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
+                8. Zonas de servicio editables ({draft.serviceZones.length})
+              </h3>
+              <p className="mt-0.5 text-[11px] text-[#5a6470]">
+                Añade o quita provincias y municipios. Cada zona nueva crea automáticamente su propia
+                página (por ejemplo <code className="font-mono text-[#14263D]">/reformas-sevilla</code>)
+                y aparece en <strong>Zonas</strong>, la portada y el pie de página al guardar.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Add new zone inline */}
+        <div className="grid grid-cols-1 gap-2 border border-[#14263D]/12 bg-[#F5F6F7] p-3 sm:grid-cols-12 sm:items-end">
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+              Nombre de la zona
+            </label>
+            <input
+              type="text"
+              value={newZoneName}
+              onChange={(e) => setNewZoneName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddZone();
+                }
+              }}
+              placeholder="Ej. Málaga"
+              maxLength={80}
+              className={inputClass}
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+              Descripción corta
+            </label>
+            <input
+              type="text"
+              value={newZoneNote}
+              onChange={(e) => setNewZoneNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddZone();
+                }
+              }}
+              placeholder="Ej. Capital y Costa del Sol"
+              maxLength={120}
+              className={inputClass}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">Grupo</label>
+            <select
+              value={newZoneRegion}
+              onChange={(e) => setNewZoneRegion(e.target.value as ServiceZoneItem['region'])}
+              className={inputClass}
+            >
+              <option value="madrid">Com. de Madrid</option>
+              <option value="levante">Com. Valenciana</option>
+              <option value="malaga">Provincia de Málaga</option>
+              <option value="otros">Otras ubicaciones</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+              Ruta (automática si vacía)
+            </label>
+            <input
+              type="text"
+              value={newZoneSlug}
+              onChange={(e) => setNewZoneSlug(e.target.value)}
+              placeholder={
+                newZoneName.trim() && !isCatchAllZone({ name: newZoneName, region: newZoneRegion })
+                  ? buildZoneSlug(newZoneName) || '/reformas-...'
+                  : '/reformas-...'
+              }
+              maxLength={120}
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              type="button"
+              onClick={handleAddZone}
+              disabled={!newZoneName.trim()}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1 bg-[#14263D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Añadir zona
+            </button>
+          </div>
+        </div>
+
+        {/* Existing zones list */}
+        {draft.serviceZones.length === 0 ? (
+          <p className="border border-dashed border-[#14263D]/20 px-4 py-5 text-center text-xs text-[#5a6470]">
+            No hay zonas añadidas. Añade tu primera provincia o municipio arriba.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#14263D]/10 border border-[#14263D]/12">
+            {draft.serviceZones.map((zone) => {
+              const resolvedSlug = resolveZonePageSlug(zone);
+              return (
+              <div
+                key={zone.id}
+                className="grid grid-cols-1 gap-2 bg-white p-3 sm:grid-cols-12 sm:items-center"
+              >
+                <div className="sm:col-span-3">
+                  <input
+                    type="text"
+                    value={zone.name}
+                    onChange={(e) => handleUpdateZone(zone.id, { name: e.target.value })}
+                    aria-label={`Nombre de zona ${zone.name}`}
+                    maxLength={80}
+                    className={`${inputClass} font-semibold`}
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <input
+                    type="text"
+                    value={zone.note}
+                    onChange={(e) => handleUpdateZone(zone.id, { note: e.target.value })}
+                    aria-label={`Descripción de zona ${zone.name}`}
+                    placeholder="Descripción corta"
+                    maxLength={120}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <select
+                    value={zone.region}
+                    onChange={(e) =>
+                      handleUpdateZone(zone.id, {
+                        region: e.target.value as ServiceZoneItem['region'],
+                      })
+                    }
+                    aria-label={`Grupo de zona ${zone.name}`}
+                    className={inputClass}
+                  >
+                    <option value="madrid">Com. de Madrid</option>
+                    <option value="levante">Com. Valenciana</option>
+                    <option value="malaga">Provincia de Málaga</option>
+                    <option value="otros">Otras ubicaciones</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <input
+                    type="text"
+                    value={zone.slug || ''}
+                    onChange={(e) => handleUpdateZone(zone.id, { slug: e.target.value })}
+                    aria-label={`Ruta de zona ${zone.name}`}
+                    placeholder={resolvedSlug || 'Contacto (sin ruta fija)'}
+                    maxLength={120}
+                    className={`${inputClass} font-mono`}
+                  />
+                </div>
+                <div className="flex justify-end gap-1.5 sm:col-span-1">
+                  {resolvedSlug && (
+                    <a
+                      href={resolvedSlug}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Abrir página ${resolvedSlug}`}
+                      aria-label={`Abrir página de ${zone.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center border border-[#14263D]/20 text-[#14263D] hover:bg-[#F5F6F7]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveZone(zone.id)}
+                    aria-label={`Eliminar zona ${zone.name}`}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-[#9b1c1c]/25 text-[#9b1c1c] hover:bg-[#fef2f2]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Google Ads / GA4 tracking with consent banner */}
+      <section className={sectionClass}>
+        <div className="flex items-start gap-2">
+          <BarChart3 className="mt-0.5 h-4 w-4 shrink-0 text-[#a67c3c]" />
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
+              9. Analítica y Google Ads (con aviso de cookies legal)
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[#5a6470]">
+              Opcional. Mientras estos campos estén vacíos no se carga ningún script externo ni
+              aparece banner de cookies. Si rellenas tu ID, el aviso de cookies se activará
+              automáticamente y las etiquetas solo funcionarán cuando el usuario pulse{' '}
+              <strong>Aceptar medición</strong>.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+              Google Analytics 4 (ID medición)
+            </label>
+            <input
+              type="text"
+              value={draft.tracking.gaMeasurementId}
+              onChange={(e) =>
+                updateField('tracking', {
+                  ...draft.tracking,
+                  gaMeasurementId: e.target.value.trim(),
+                })
+              }
+              placeholder="G-XXXXXXXXXX"
+              maxLength={30}
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+              Google Ads (ID cuenta)
+            </label>
+            <input
+              type="text"
+              value={draft.tracking.googleAdsId}
+              onChange={(e) =>
+                updateField('tracking', {
+                  ...draft.tracking,
+                  googleAdsId: e.target.value.trim(),
+                })
+              }
+              placeholder="AW-123456789"
+              maxLength={30}
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+              Etiqueta de conversión (lead)
+            </label>
+            <input
+              type="text"
+              value={draft.tracking.googleAdsConversionLabel}
+              onChange={(e) =>
+                updateField('tracking', {
+                  ...draft.tracking,
+                  googleAdsConversionLabel: e.target.value.trim(),
+                })
+              }
+              placeholder="AbCdEfGhIjKlMnOp"
+              maxLength={60}
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+        </div>
+        <p className="text-[11px] text-[#5a6470]">
+          Al enviar el formulario de presupuesto correctamente, se dispara el evento{' '}
+          <code className="font-mono text-[#14263D]">generate_lead</code> en GA4 y la conversión en
+          Google Ads (si rellenas ambos campos de Ads).
+        </p>
+      </section>
+
       {/* Footer reset & save */}
       <div className="flex flex-wrap items-center justify-between gap-3 border border-[#14263D]/12 bg-white px-5 py-4">
         {!confirmReset ? (
@@ -732,6 +1100,65 @@ export function SiteConfigView({
     </form>
 
     <AdminDataTools onNotify={onNotify} onDataPurged={onDataPurged} />
+
+    <section className="mt-5 border border-[#14263D]/12 bg-white">
+      <button
+        type="button"
+        onClick={() => setChecklistOpen((v) => !v)}
+        aria-expanded={checklistOpen}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[#F5F6F7]/60"
+      >
+        <div className="flex items-center gap-2.5">
+          <ClipboardList className="h-4 w-4 shrink-0 text-[#a67c3c]" />
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
+              Checklist de entrega para nueva empresa (marca blanca)
+            </p>
+            <p className="text-[11px] text-[#5a6470]">
+              Pasos rápidos para clonar esta web a un cliente en pocos minutos
+            </p>
+          </div>
+        </div>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-[#5a6470] transition-transform ${
+            checklistOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {checklistOpen && (
+        <ol className="space-y-2.5 border-t border-[#14263D]/10 px-5 py-4 text-xs leading-relaxed text-[#333333]">
+          <li>
+            <strong>1. Marca y modelo legal:</strong> pulsa <em>Importar JSON</em> (o edita marca,
+            logo, colores, zonas y datos legales) y selecciona <em>Empresa de reformas directa</em>{' '}
+            si la empresa ejecuta sus propias obras (desactiva también «Colaboradores» en el
+            apartado 4).
+          </li>
+          <li>
+            <strong>2. Dominio y correo en Vercel:</strong> conecta el dominio del cliente y
+            configura sus variables SMTP (<code className="font-mono">SMTP_HOST</code>,{' '}
+            <code className="font-mono">SMTP_USER</code>,{' '}
+            <code className="font-mono">SMTP_PASS</code>,{' '}
+            <code className="font-mono">CONTACT_EMAIL</code>) junto a{' '}
+            <code className="font-mono">VITE_CONTACT_EMAIL</code> y{' '}
+            <code className="font-mono">VITE_WHATSAPP_NUMBER</code>.
+          </li>
+          <li>
+            <strong>3. Firebase del cliente:</strong> añade el dominio en{' '}
+            <em>Firebase → Authentication → Settings → Authorized domains</em> y da de alta el correo
+            administrador del cliente en la colección <code className="font-mono">admins</code>.
+          </li>
+          <li>
+            <strong>4. Analítica y campañas (opcional):</strong> pega los IDs de GA4 y Google Ads en
+            el apartado 9; el banner de cookies legal se activará automáticamente.
+          </li>
+          <li>
+            <strong>5. Puesta a cero:</strong> usa las herramientas inferiores para fijar el número
+            inicial de referencia (por ejemplo <code className="font-mono">1</code>) y borrar los
+            registros de prueba antes de entregar.
+          </li>
+        </ol>
+      )}
+    </section>
     </>
   );
 }

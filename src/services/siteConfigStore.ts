@@ -1,6 +1,22 @@
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { LEGAL_OWNER, LOGO_URL, SITE_CONFIG } from '../config/site';
+import {
+  IMAGES,
+  LEGAL_OWNER,
+  LOGO_URL,
+  SEO_LANDING_PAGES,
+  type SeoLandingPage,
+  SERVICE_ZONES,
+  type ServiceZoneItem,
+  SITE_CONFIG,
+} from '../config/site';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  EMPTY_TRACKING_CONFIG,
+  sanitizeGaId,
+  sanitizeGoogleAdsId,
+  sanitizeGoogleAdsLabel,
+  type TrackingConfig,
+} from '../utils/analytics';
 
 export type BusinessMode = 'intermediacion' | 'ejecucion_directa';
 
@@ -53,6 +69,8 @@ export interface EditableSiteConfig {
   showStatusLookup: boolean;
   showWhatsApp: boolean;
   calculatorRates: CalculatorRatesMap;
+  serviceZones: ServiceZoneItem[];
+  tracking: TrackingConfig;
 }
 
 export const DEFAULT_CALCULATOR_RATES: CalculatorRatesMap = {
@@ -103,6 +121,8 @@ export const DEFAULT_EDITABLE_SITE_CONFIG: EditableSiteConfig = {
   showStatusLookup: true,
   showWhatsApp: true,
   calculatorRates: DEFAULT_CALCULATOR_RATES,
+  serviceZones: SERVICE_ZONES,
+  tracking: EMPTY_TRACKING_CONFIG,
 };
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -149,6 +169,197 @@ export function parseCalculatorRatesJson(raw: unknown): CalculatorRatesMap {
   } catch {
     return DEFAULT_CALCULATOR_RATES;
   }
+}
+
+function sanitizeZoneRegion(raw: unknown): ServiceZoneItem['region'] {
+  if (raw === 'madrid' || raw === 'levante' || raw === 'malaga' || raw === 'otros') return raw;
+  return 'otros';
+}
+
+export function createServiceZoneId(name: string): string {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  const rand = Math.random().toString(36).slice(2, 6);
+  return base ? `${base}-${rand}` : `zona-${rand}`;
+}
+
+export function sanitizeServiceZoneSlug(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, 120);
+  if (!trimmed) return undefined;
+  if (/^\/[a-zA-Z0-9_-]+$/.test(trimmed)) return trimmed;
+  return undefined;
+}
+
+export function isCatchAllZone(zone: Pick<ServiceZoneItem, 'name' | 'region'>): boolean {
+  return zone.region === 'otros' && /\b(otros|otras|resto|todas)\b/i.test(zone.name);
+}
+
+export function buildZoneSlug(name: string): string {
+  const clean = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  if (!clean) return '';
+  return clean.startsWith('reformas-') ? `/${clean}` : `/reformas-${clean}`;
+}
+
+export function resolveZonePageSlug(zone: ServiceZoneItem): string | undefined {
+  const explicit = sanitizeServiceZoneSlug(zone.slug);
+  if (explicit) return explicit;
+  if (isCatchAllZone(zone)) return undefined;
+  return buildZoneSlug(zone.name) || undefined;
+}
+
+export function getZoneRegionLabel(region: ServiceZoneItem['region']): string {
+  if (region === 'madrid') return 'Comunidad de Madrid';
+  if (region === 'levante') return 'Comunidad Valenciana';
+  if (region === 'malaga') return 'Provincia de Málaga';
+  return 'España';
+}
+
+const DYNAMIC_ZONE_IMAGES = [
+  IMAGES.integral,
+  IMAGES.kitchen,
+  IMAGES.bathroom,
+  IMAGES.commercial,
+  IMAGES.ctaLiving,
+] as const;
+
+function pickZoneImage(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return DYNAMIC_ZONE_IMAGES[hash % DYNAMIC_ZONE_IMAGES.length];
+}
+
+export function buildDynamicSeoLandingPage(
+  zone: ServiceZoneItem,
+  brandName: string = SITE_CONFIG.brandName,
+): SeoLandingPage {
+  const city = zone.name.trim();
+  const note = zone.note?.trim();
+  const regionLabel = getZoneRegionLabel(zone.region);
+  const slug = resolveZonePageSlug(zone) || buildZoneSlug(city) || '/zonas';
+  const eyebrow =
+    regionLabel === 'España'
+      ? `Zona de servicio · ${note || 'Cobertura en España'}`
+      : `Zona de servicio · ${regionLabel}`;
+
+  return {
+    slug,
+    kind: 'zona',
+    shortLabel: city,
+    metaTitle: `Reformas en ${city} | ${brandName}`,
+    eyebrow,
+    title: `Reformas en ${city} con profesionales adecuados a tu proyecto`,
+    subtitle: note
+      ? `Te ayudamos a contactar con empresas colaboradoras para reformas integrales, cocinas, baños y locales en ${city} (${note}).`
+      : `Te ayudamos a contactar con empresas colaboradoras para reformas integrales, cocinas, baños y locales en ${city} y alrededores.`,
+    description: `Cuéntanos qué espacio quieres transformar en ${city}, una estimación aproximada y tu plazo ideal. Revisamos tu solicitud para localizar profesionales especializados disponibles en la zona.`,
+    highlights: [
+      `Reformas integrales de viviendas y pisos en ${city}`,
+      'Renovación de cocinas, baños e instalaciones',
+      'Acondicionamiento de locales y oficinas',
+      'Solicitud inicial gratuita y sin compromiso',
+    ],
+    image: pickZoneImage(city),
+    imageAlt: `Proyecto de reforma contemporánea en ${city}`,
+    defaultService: 'Reforma integral',
+    defaultLocation: city,
+  };
+}
+
+export function buildAllSeoLandingPages(
+  serviceZones: ServiceZoneItem[],
+  brandName: string = SITE_CONFIG.brandName,
+): SeoLandingPage[] {
+  const pages: SeoLandingPage[] = [...SEO_LANDING_PAGES];
+  const seen = new Set(pages.map((p) => p.slug));
+
+  for (const zone of serviceZones) {
+    const slug = resolveZonePageSlug(zone);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    pages.push(buildDynamicSeoLandingPage(zone, brandName));
+  }
+
+  return pages;
+}
+
+export function parseTrackingConfigJson(raw: unknown): TrackingConfig {
+  if (typeof raw !== 'string' || !raw.trim()) return EMPTY_TRACKING_CONFIG;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      gaMeasurementId: sanitizeGaId(parsed.gaMeasurementId),
+      googleAdsId: sanitizeGoogleAdsId(parsed.googleAdsId),
+      googleAdsConversionLabel: sanitizeGoogleAdsLabel(parsed.googleAdsConversionLabel),
+    };
+  } catch {
+    return EMPTY_TRACKING_CONFIG;
+  }
+}
+
+export function serializeTrackingConfig(tracking: TrackingConfig | undefined): string {
+  const clean: TrackingConfig = {
+    gaMeasurementId: sanitizeGaId(tracking?.gaMeasurementId),
+    googleAdsId: sanitizeGoogleAdsId(tracking?.googleAdsId),
+    googleAdsConversionLabel: sanitizeGoogleAdsLabel(tracking?.googleAdsConversionLabel),
+  };
+  return JSON.stringify(clean).slice(0, 1000);
+}
+
+export function parseServiceZonesJson(raw: unknown): ServiceZoneItem[] {
+  if (typeof raw !== 'string' || !raw.trim()) return SERVICE_ZONES;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return SERVICE_ZONES;
+    const cleaned: ServiceZoneItem[] = [];
+    for (const item of parsed.slice(0, 60)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+      if (!name) continue;
+      const id =
+        typeof obj.id === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(obj.id.trim())
+          ? obj.id.trim()
+          : createServiceZoneId(name);
+      const note = typeof obj.note === 'string' ? obj.note.trim().slice(0, 120) : '';
+      const region = sanitizeZoneRegion(obj.region);
+      const slug = sanitizeServiceZoneSlug(obj.slug);
+      cleaned.push(slug ? { id, name, note, region, slug } : { id, name, note, region });
+    }
+    return cleaned;
+  } catch {
+    return SERVICE_ZONES;
+  }
+}
+
+export function serializeServiceZones(zones: ServiceZoneItem[]): string {
+  const sanitized = zones
+    .filter((z) => z.name.trim().length > 0)
+    .slice(0, 60)
+    .map((z) => {
+      const slug = sanitizeServiceZoneSlug(z.slug);
+      const base = {
+        id: z.id.trim().slice(0, 60) || createServiceZoneId(z.name),
+        name: z.name.trim().slice(0, 80),
+        note: z.note.trim().slice(0, 120),
+        region: sanitizeZoneRegion(z.region),
+      };
+      return slug ? { ...base, slug } : base;
+    });
+  return JSON.stringify(sanitized).slice(0, 8000);
 }
 
 function strOrFallback(raw: unknown, fallback: string, maxLen: number): string {
@@ -206,6 +417,8 @@ export function mergeSiteConfig(data: Record<string, unknown> | null | undefined
       typeof data.showStatusLookup === 'boolean' ? data.showStatusLookup : d.showStatusLookup,
     showWhatsApp: typeof data.showWhatsApp === 'boolean' ? data.showWhatsApp : d.showWhatsApp,
     calculatorRates: parseCalculatorRatesJson(data.calculatorRatesJson),
+    serviceZones: parseServiceZonesJson(data.serviceZonesJson),
+    tracking: parseTrackingConfigJson(data.trackingConfigJson),
   };
 }
 
@@ -257,6 +470,8 @@ export async function saveAdminSiteConfig(config: EditableSiteConfig): Promise<v
     showStatusLookup: Boolean(config.showStatusLookup),
     showWhatsApp: Boolean(config.showWhatsApp),
     calculatorRatesJson: JSON.stringify(config.calculatorRates).slice(0, 4000),
+    serviceZonesJson: serializeServiceZones(config.serviceZones),
+    trackingConfigJson: serializeTrackingConfig(config.tracking),
     updatedAt: serverTimestamp(),
   };
 

@@ -3,6 +3,7 @@ import { type MouseEvent } from 'react';
 import { CtaBanner } from '../components/CtaBanner';
 import { PageHeader } from '../components/PageHeader';
 import { GUIDE_ARTICLES, type GuideArticle } from '../config/guides';
+import { useSiteConfig } from '../components/SiteConfigProvider';
 
 interface GuidesPageProps {
   article?: GuideArticle;
@@ -10,6 +11,10 @@ interface GuidesPageProps {
 }
 
 export function GuidesPage({ article, onNavigate }: GuidesPageProps) {
+  const { config } = useSiteConfig();
+  const withBrand = (text: string) =>
+    config.brandName === 'Reformatec' ? text : text.replace(/Reformatec/g, config.brandName);
+  const isDirect = config.businessMode === 'ejecucion_directa';
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>, path: string) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
@@ -52,11 +57,11 @@ export function GuidesPage({ article, onNavigate }: GuidesPageProps) {
                     className="border-b border-[#14263D]/10 pb-8 last:border-b-0 last:pb-0"
                   >
                     <h2 className="text-xl font-bold leading-snug text-[#14263D] sm:text-2xl">
-                      {section.heading}
+                      {withBrand(section.heading)}
                     </h2>
                     <div className="mt-4 space-y-4 text-base leading-relaxed text-[#333333]">
                       {section.paragraphs.map((text) => (
-                        <p key={text}>{text}</p>
+                        <p key={text}>{withBrand(text)}</p>
                       ))}
                     </div>
                     {section.bullets && section.bullets.length > 0 && (
@@ -84,8 +89,9 @@ export function GuidesPage({ article, onNavigate }: GuidesPageProps) {
                   ¿Necesitas orientación para tu reforma?
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-[#5a6470]">
-                  Cuéntanos los detalles básicos de tu espacio y te ayudamos a conectar con empresas
-                  colaboradoras adecuadas en tu zona, sin coste inicial ni compromiso.
+                  {isDirect
+                    ? `Cuéntanos los detalles básicos de tu espacio y en ${config.brandName} prepararemos una orientación sin coste inicial ni compromiso.`
+                    : 'Cuéntanos los detalles básicos de tu espacio y te ayudamos a conectar con empresas colaboradoras adecuadas en tu zona, sin coste inicial ni compromiso.'}
                 </p>
                 <div className="mt-6 flex flex-col gap-3 sm:flex-row">
                   <button

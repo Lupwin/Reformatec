@@ -135,7 +135,7 @@ export function AdminDataTools({ onNotify, onDataPurged }: AdminDataToolsProps) 
           <Hash className="mt-0.5 h-4 w-4 shrink-0 text-[#005AA7]" />
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
-              8. Numeración inicial de referencias
+              9. Numeración inicial de referencias
             </h3>
             <p className="mt-1 text-xs text-[#5a6470]">
               Elige desde qué número empezarán las próximas solicitudes nuevas del año{' '}
@@ -232,7 +232,7 @@ export function AdminDataTools({ onNotify, onDataPurged }: AdminDataToolsProps) 
           <Trash2 className="mt-0.5 h-4 w-4 shrink-0 text-[#9b1c1c]" />
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wide text-[#9b1c1c]">
-              9. Limpiar datos de prueba
+              10. Limpiar datos de prueba
             </h3>
             <p className="mt-1 text-xs text-[#5a6470]">
               Elimina permanentemente los registros seleccionados antes de salir a producción. La

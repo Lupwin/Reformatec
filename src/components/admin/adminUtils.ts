@@ -297,19 +297,40 @@ export interface WaTemplatesConfig {
   collabPitch: string;
 }
 
-export const DEFAULT_WA_TEMPLATES: WaTemplatesConfig = {
-  senderName: 'Reformatec',
-  firstContact:
-    'Hola {nombre}, soy {remitente}. Hemos recibido tu solicitud de {servicio} en {zona} (ref. {ref}). ¿Cuándo te viene bien comentar brevemente los detalles para buscar la mejor empresa colaboradora?',
-  followUp:
-    'Hola {nombre}, soy {remitente}. Te escribo para hacer seguimiento de tu solicitud de {servicio} en {zona} (ref. {ref}). ¿Pudiste valorar la propuesta o necesitas que resolvamos alguna duda?',
-  askPhotos:
-    'Hola {nombre}, soy {remitente}. Para agilizar la valoración de tu {servicio} en {zona} (ref. {ref}), ¿podrías enviarnos 3 o 4 fotos actuales del espacio o un plano sencillo con medidas aproximadas?',
-  invoiceReminder:
-    'Hola {contacto}, soy {remitente}. Te escribo respecto a la obra cerrada {ref} ({servicio} en {zona}). Te envío recordatorio de la comisión acordada ({comision}){factura} para su gestión cuando te venga bien. ¡Gracias!',
-  collabPitch:
-    'Hola {contacto}, soy {remitente}. Tenemos una nueva oportunidad de {servicio} en {zona} (ref. {ref}). ¿Tenéis disponibilidad para valorarla y preparar presupuesto?',
-};
+export function slugifyBrandPrefix(brandName?: string): string {
+  const clean = (brandName || 'reformatec')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return clean || 'reformatec';
+}
+
+export function getDefaultWaTemplates(
+  brandName: string = 'Reformatec',
+  businessMode: 'intermediacion' | 'ejecucion_directa' = 'intermediacion',
+): WaTemplatesConfig {
+  const firstContact =
+    businessMode === 'ejecucion_directa'
+      ? 'Hola {nombre}, soy {remitente}. Hemos recibido tu solicitud de {servicio} en {zona} (ref. {ref}). ¿Cuándo te viene bien comentar brevemente los detalles para preparar tu presupuesto?'
+      : 'Hola {nombre}, soy {remitente}. Hemos recibido tu solicitud de {servicio} en {zona} (ref. {ref}). ¿Cuándo te viene bien comentar brevemente los detalles para buscar la mejor empresa colaboradora?';
+  return {
+    senderName: brandName,
+    firstContact,
+    followUp:
+      'Hola {nombre}, soy {remitente}. Te escribo para hacer seguimiento de tu solicitud de {servicio} en {zona} (ref. {ref}). ¿Pudiste valorar la propuesta o necesitas que resolvamos alguna duda?',
+    askPhotos:
+      'Hola {nombre}, soy {remitente}. Para agilizar la valoración de tu {servicio} en {zona} (ref. {ref}), ¿podrías enviarnos 3 o 4 fotos actuales del espacio o un plano sencillo con medidas aproximadas?',
+    invoiceReminder:
+      'Hola {contacto}, soy {remitente}. Te escribo respecto a la obra cerrada {ref} ({servicio} en {zona}). Te envío recordatorio de la comisión acordada ({comision}){factura} para su gestión cuando te venga bien. ¡Gracias!',
+    collabPitch:
+      'Hola {contacto}, soy {remitente}. Tenemos una nueva oportunidad de {servicio} en {zona} (ref. {ref}). ¿Tenéis disponibilidad para valorarla y preparar presupuesto?',
+  };
+}
+
+export const DEFAULT_WA_TEMPLATES: WaTemplatesConfig = getDefaultWaTemplates('Reformatec', 'intermediacion');
 
 export function loadWaTemplates(): WaTemplatesConfig {
   if (typeof window === 'undefined') return DEFAULT_WA_TEMPLATES;
@@ -351,7 +372,7 @@ export function applyWaTemplate(
 }
 
 // Formula-safe CSV exports
-export function exportLeadsToCsv(leads: LeadRecord[]): void {
+export function exportLeadsToCsv(leads: LeadRecord[], brandName?: string): void {
   const headers = [
     'Referencia',
     'Fecha',
@@ -408,10 +429,10 @@ export function exportLeadsToCsv(leads: LeadRecord[]): void {
     lead.description,
     lead.notes || '',
   ]);
-  downloadCsv(`reformatec-solicitudes-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+  downloadCsv(`${slugifyBrandPrefix(brandName)}-solicitudes-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
 }
 
-export function exportClientsToCsv(groups: ClientGroup[]): void {
+export function exportClientsToCsv(groups: ClientGroup[], brandName?: string): void {
   const headers = [
     'Nombre',
     'Email',
@@ -434,10 +455,14 @@ export function exportClientsToCsv(groups: ClientGroup[]): void {
     g.totalCommissionConfirmed || '',
     g.leads.map((l) => l.referenceId).join(', '),
   ]);
-  downloadCsv(`reformatec-clientes-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+  downloadCsv(`${slugifyBrandPrefix(brandName)}-clientes-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
 }
 
-export function exportCollaboratorsToCsv(collaborators: CollaboratorRecord[], leads: LeadRecord[]): void {
+export function exportCollaboratorsToCsv(
+  collaborators: CollaboratorRecord[],
+  leads: LeadRecord[],
+  brandName?: string,
+): void {
   const headers = [
     'Empresa',
     'Contacto',
@@ -485,7 +510,7 @@ export function exportCollaboratorsToCsv(collaborators: CollaboratorRecord[], le
       c.internalNotes || '',
     ];
   });
-  downloadCsv(`reformatec-colaboradores-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+  downloadCsv(`${slugifyBrandPrefix(brandName)}-colaboradores-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
 }
 
 export function exportBillingToCsv(
@@ -504,6 +529,7 @@ export function exportBillingToCsv(
     status: string;
   }[],
   label: string,
+  brandName?: string,
 ): void {
   const headers = [
     'Trimestre',
@@ -533,5 +559,5 @@ export function exportBillingToCsv(
     r.netAmount.toFixed(2),
     r.status,
   ]);
-  downloadCsv(`reformatec-facturacion-${label}.csv`, headers, rows);
+  downloadCsv(`${slugifyBrandPrefix(brandName)}-facturacion-${label}.csv`, headers, rows);
 }

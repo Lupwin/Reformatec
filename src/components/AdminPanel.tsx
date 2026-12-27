@@ -843,7 +843,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 </select>
                 <button
                   type="button"
-                  onClick={() => exportLeadsToCsv(filteredLeads)}
+                  onClick={() => exportLeadsToCsv(filteredLeads, siteConfig.brandName)}
                   disabled={filteredLeads.length === 0}
                   className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-50"
                 >
@@ -1102,7 +1102,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               </div>
               <button
                 type="button"
-                onClick={() => exportClientsToCsv(filteredClients)}
+                onClick={() => exportClientsToCsv(filteredClients, siteConfig.brandName)}
                 disabled={filteredClients.length === 0}
                 className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-50"
               >
@@ -1227,7 +1227,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => exportCollaboratorsToCsv(filteredCollabs, leads)}
+                  onClick={() => exportCollaboratorsToCsv(filteredCollabs, leads, siteConfig.brandName)}
                   disabled={filteredCollabs.length === 0}
                   className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/20 bg-white px-3 py-2 text-xs font-semibold text-[#14263D] hover:bg-[#F5F6F7] disabled:opacity-50"
                 >

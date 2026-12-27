@@ -1,6 +1,7 @@
 import { Menu, X } from 'lucide-react';
-import { type MouseEvent, useEffect, useState } from 'react';
-import { SEO_LANDING_PAGES } from '../config/site';
+import { type MouseEvent, useEffect, useMemo, useState } from 'react';
+import { type SeoLandingPage } from '../config/site';
+import { buildAllSeoLandingPages } from '../services/siteConfigStore';
 import { useSiteConfig } from './SiteConfigProvider';
 
 interface HeaderProps {
@@ -19,14 +20,18 @@ const NAV_LINKS = [
   { href: '/contacto', label: 'Contacto' },
 ] as const;
 
-function isNavItemActive(currentPath: string, href: string): boolean {
+function isNavItemActive(
+  currentPath: string,
+  href: string,
+  allSeoPages: SeoLandingPage[],
+): boolean {
   if (href === '/') return currentPath === '/';
   if (currentPath === href) return true;
   if (href === '/servicios') {
-    return SEO_LANDING_PAGES.some((p) => p.kind === 'servicio' && p.slug === currentPath);
+    return allSeoPages.some((p) => p.kind === 'servicio' && p.slug === currentPath);
   }
   if (href === '/zonas') {
-    return SEO_LANDING_PAGES.some((p) => p.kind === 'zona' && p.slug === currentPath);
+    return allSeoPages.some((p) => p.kind === 'zona' && p.slug === currentPath);
   }
   return false;
 }
@@ -35,6 +40,11 @@ export function Header({ currentPath, onNavigate, onRequestQuote }: HeaderProps)
   const { config } = useSiteConfig();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+
+  const allSeoPages = useMemo(
+    () => buildAllSeoLandingPages(config.serviceZones, config.brandName),
+    [config.serviceZones, config.brandName],
+  );
 
   const visibleNavLinks = NAV_LINKS.filter((link) => {
     if (link.href === '/calculadora' && !config.showCalculator) return false;
@@ -80,7 +90,7 @@ export function Header({ currentPath, onNavigate, onRequestQuote }: HeaderProps)
 
         <nav aria-label="Navegación principal" className="hidden items-center gap-6 lg:flex">
           {visibleNavLinks.map((link) => {
-            const active = isNavItemActive(currentPath, link.href);
+            const active = isNavItemActive(currentPath, link.href, allSeoPages);
             return (
               <a
                 key={link.href}
@@ -134,7 +144,7 @@ export function Header({ currentPath, onNavigate, onRequestQuote }: HeaderProps)
         >
           <nav aria-label="Menú móvil" className="flex flex-col divide-y divide-[#14263D]/8">
             {visibleNavLinks.map((link) => {
-              const active = isNavItemActive(currentPath, link.href);
+              const active = isNavItemActive(currentPath, link.href, allSeoPages);
               return (
                 <a
                   key={link.href}
