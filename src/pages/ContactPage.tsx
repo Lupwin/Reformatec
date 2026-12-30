@@ -26,6 +26,69 @@ export function ContactPage({
   onOpenPrivacy,
 }: ContactPageProps) {
   const { config, whatsappUrl, instagramUrl } = useSiteConfig();
+  const contactExtras = (
+    <>
+      <div className="mt-8 border-t border-[#14263D]/12 pt-6">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#5a6470]">
+          Canales directos
+        </p>
+        <div className="mt-3.5 flex flex-col items-start gap-3 text-sm">
+          {whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 font-semibold text-[#15803d] transition-colors hover:underline"
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Escribir por WhatsApp
+            </a>
+          )}
+          {config.contactEmail && (
+            <a
+              href={`mailto:${config.contactEmail}`}
+              className="inline-flex items-center gap-2 font-semibold text-[#005AA7] transition-colors hover:underline"
+            >
+              <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {config.contactEmail}
+            </a>
+          )}
+          {instagramUrl && (
+            <a
+              href={instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 font-semibold text-[#14263D] transition-colors hover:text-[#005AA7]"
+            >
+              <Instagram className="h-4 w-4 shrink-0" aria-hidden="true" />
+              @{config.instagramHandle}
+            </a>
+          )}
+        </div>
+      </div>
+
+      {config.showStatusLookup && (
+        <div className="mt-8 border border-[#14263D]/12 bg-white p-5">
+          <p className="flex items-center gap-2 text-xs font-bold text-[#14263D]">
+            <Search className="h-3.5 w-3.5 text-[#a67c3c]" aria-hidden="true" />
+            ¿Ya enviaste una solicitud?
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#5a6470]">
+            Comprueba en qué fase se encuentra tu proyecto usando tu número de referencia.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/estado')}
+            className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#005AA7] transition-colors hover:text-[#14263D]"
+          >
+            Consultar estado
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -36,8 +99,8 @@ export function ContactPage({
         onNavigate={onNavigate}
       />
 
-      <section className="bg-[#F5F6F7] py-16 lg:py-20">
-        <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:items-start lg:gap-14 lg:px-10">
+      <section className="bg-[#F5F6F7] py-12 sm:py-16 lg:py-20">
+        <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:items-start lg:gap-14 lg:px-10">
           <div className="lg:col-span-4">
             <div className="space-y-5 text-sm text-[#333333]">
               <div>
@@ -60,64 +123,7 @@ export function ContactPage({
               </div>
             </div>
 
-            <div className="mt-8 border-t border-[#14263D]/12 pt-6">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#5a6470]">
-                Canales directos
-              </p>
-              <div className="mt-3.5 flex flex-col items-start gap-3 text-sm">
-                {whatsappUrl && (
-                  <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 font-semibold text-[#15803d] transition-colors hover:underline"
-                  >
-                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    Escribir por WhatsApp
-                  </a>
-                )}
-                {config.contactEmail && (
-                  <a
-                    href={`mailto:${config.contactEmail}`}
-                    className="inline-flex items-center gap-2 font-semibold text-[#005AA7] transition-colors hover:underline"
-                  >
-                    <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {config.contactEmail}
-                  </a>
-                )}
-                {instagramUrl && (
-                  <a
-                    href={instagramUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 font-semibold text-[#14263D] transition-colors hover:text-[#005AA7]"
-                  >
-                    <Instagram className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    @{config.instagramHandle}
-                  </a>
-                )}
-              </div>
-            </div>
-
-            {config.showStatusLookup && (
-              <div className="mt-8 border border-[#14263D]/12 bg-white p-5">
-                <p className="flex items-center gap-2 text-xs font-bold text-[#14263D]">
-                  <Search className="h-3.5 w-3.5 text-[#a67c3c]" aria-hidden="true" />
-                  ¿Ya enviaste una solicitud?
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#5a6470]">
-                  Comprueba en qué fase se encuentra tu proyecto usando tu número de referencia.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/estado')}
-                  className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#005AA7] transition-colors hover:text-[#14263D]"
-                >
-                  Consultar estado
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            )}
+            <div className="hidden lg:block">{contactExtras}</div>
           </div>
 
           <div className="lg:col-span-8">
@@ -131,6 +137,8 @@ export function ContactPage({
               onOpenPrivacy={onOpenPrivacy}
               onNavigate={onNavigate}
             />
+
+            <div className="lg:hidden">{contactExtras}</div>
           </div>
         </div>
       </section>
