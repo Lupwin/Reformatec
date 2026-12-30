@@ -18,7 +18,13 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import { serializeJsonWithLimit } from '../utils/safeJson';
 import {
   computeHybridFromCollections,
@@ -203,7 +209,7 @@ export function parseSentCollaborators(raw?: string): SentCollaboratorEntry[] {
 }
 
 export function serializeSentCollaborators(entries: SentCollaboratorEntry[]): string {
-  return entries
+  const joined = entries
     .map((entry) => {
       const date = entry.date.trim();
       const name = entry.name.replace(/\|/g, '/').trim().replace(/\s+/g, ' ');
@@ -211,8 +217,8 @@ export function serializeSentCollaborators(entries: SentCollaboratorEntry[]): st
       const note = (entry.note || '').replace(/\|/g, '/').replace(/\n/g, ' ').trim();
       return note ? `${date}|${name}|${status}|${note}` : `${date}|${name}|${status}`;
     })
-    .join('\n')
-    .slice(0, 3000);
+    .join('\n');
+  return truncateUtf8(joined, 3000);
 }
 
 export function getTodayMadridIso(): string {
@@ -1762,163 +1768,212 @@ export async function updateAdminLead(
     payload.portalSyncedAt = cleanSync ? cleanSync : deleteField();
   }
 
-  try {
-    await updateDoc(doc(db, 'leads', leadId), payload);
-  } catch (error) {
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
-      const reasons: string[] = [];
-      try {
-        const snap = await getDoc(doc(db, 'leads', leadId));
-        if (!snap.exists()) {
-          reasons.push('El expediente ya no existe en Firestore.');
-        } else {
-          const existing = snap.data() as Record<string, unknown>;
-          const merged: Record<string, unknown> = { ...existing };
-          for (const [k, v] of Object.entries(payload)) {
-            if (v && typeof v === 'object' && '_methodName' in v && (v as { _methodName?: string })._methodName === 'deleteField') {
-              delete merged[k];
-            } else {
-              merged[k] = v;
+  const payloadKeys = Object.keys(payload);
+  if (payloadKeys.length > 1) {
+    try {
+      await updateDoc(doc(db, 'leads', leadId), payload);
+    } catch (error) {
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
+        const reasons: string[] = [];
+        try {
+          const snap = await getDoc(doc(db, 'leads', leadId));
+          if (!snap.exists()) {
+            reasons.push('El expediente ya no existe en Firestore.');
+          } else {
+            const existing = snap.data() as Record<string, unknown>;
+            const merged: Record<string, unknown> = { ...existing };
+            for (const [k, v] of Object.entries(payload)) {
+              if (v && typeof v === 'object' && '_methodName' in v && (v as { _methodName?: string })._methodName === 'deleteField') {
+                delete merged[k];
+              } else {
+                merged[k] = v;
+              }
             }
-          }
-          const requiredKeys = [
-            'referenceId', 'sequenceNumber', 'year', 'serviceType', 'location',
-            'timeline', 'budget', 'description', 'name', 'phone', 'email',
-            'privacyAccepted', 'status', 'createdAt', 'updatedAt',
-          ];
-          const allowedKeys = new Set([
-            ...requiredKeys,
-            'surfaceM2', 'notes', 'collaboratorName', 'quoteAmount', 'commissionPercent',
-            'commissionAmount', 'commissionStatus', 'commissionPaidDate', 'nextFollowUpDate',
-            'sentCollaborators', 'attachmentsCount', 'closureReason', 'collaboratorId',
-            'invoiceNumber', 'commissionBillingType', 'quoteAddonsJson', 'commissionPaymentsJson',
-            'assignedDate', 'acceptedQuoteDate', 'quoteVersionsJson', 'commissionMode',
-            'commissionTierLabel', 'commissionFixedAmount', 'collabPaymentsJson', 'incidentsJson',
-            'acquisitionCost', 'commissionTermsSnapshotJson', 'commissionOverrideReason',
-            'commissionPaymentMethod', 'auditLogJson', 'clientAccountId', 'propertyId',
-            'propertyLabel', 'projectRolesJson', 'source', 'milestonesJson',
-            'latestSurveyRating', 'latestSurveyComment', 'portalSyncedAt',
-          ]);
-          const missing = requiredKeys.filter((k) => !(k in merged));
-          if (missing.length > 0) reasons.push(`Faltan campos obligatorios: ${missing.join(', ')}`);
-          const extra = Object.keys(merged).filter((k) => !allowedKeys.has(k));
-          if (extra.length > 0) reasons.push(`Campos no permitidos en el documento: ${extra.join(', ')}`);
+            const requiredKeys = [
+              'referenceId', 'sequenceNumber', 'year', 'serviceType', 'location',
+              'timeline', 'budget', 'description', 'name', 'phone', 'email',
+              'privacyAccepted', 'status', 'createdAt', 'updatedAt',
+            ];
+            const allowedKeys = new Set([
+              ...requiredKeys,
+              'surfaceM2', 'notes', 'collaboratorName', 'quoteAmount', 'commissionPercent',
+              'commissionAmount', 'commissionStatus', 'commissionPaidDate', 'nextFollowUpDate',
+              'sentCollaborators', 'attachmentsCount', 'closureReason', 'collaboratorId',
+              'invoiceNumber', 'commissionBillingType', 'quoteAddonsJson', 'commissionPaymentsJson',
+              'assignedDate', 'acceptedQuoteDate', 'quoteVersionsJson', 'commissionMode',
+              'commissionTierLabel', 'commissionFixedAmount', 'collabPaymentsJson', 'incidentsJson',
+              'acquisitionCost', 'commissionTermsSnapshotJson', 'commissionOverrideReason',
+              'commissionPaymentMethod', 'auditLogJson', 'clientAccountId', 'propertyId',
+              'propertyLabel', 'projectRolesJson', 'source', 'milestonesJson',
+              'latestSurveyRating', 'latestSurveyComment', 'portalSyncedAt',
+            ]);
+            const missing = requiredKeys.filter((k) => !(k in merged));
+            if (missing.length > 0) reasons.push(`Faltan campos obligatorios: ${missing.join(', ')}`);
+            const extra = Object.keys(merged).filter((k) => !allowedKeys.has(k));
+            if (extra.length > 0) reasons.push(`Campos no permitidos en el documento: ${extra.join(', ')}`);
 
-          const refId = merged.referenceId;
-          const seq = merged.sequenceNumber;
-          const yr = merged.year;
-          if (typeof refId !== 'string' || !/^RF-[0-9]{4}-[0-9]{4,6}$/.test(refId)) {
-            reasons.push('referenceId inválido');
-          }
-          if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1 || seq > 999999) {
-            reasons.push(`sequenceNumber inválido (${typeof seq})`);
-          }
-          if (typeof yr !== 'number' || !Number.isInteger(yr) || yr < 2024 || yr > 2100) {
-            reasons.push(`year inválido (${typeof yr})`);
-          }
-          if (typeof refId === 'string' && typeof seq === 'number' && typeof yr === 'number') {
-            const expectedRef = `RF-${yr}-${String(seq).padStart(4, '0')}`;
-            if (refId !== expectedRef) reasons.push(`referenceId no coincide con año/número`);
-          }
-          if (!['Reforma integral', 'Cocina', 'Baño', 'Local comercial', 'Instalaciones', 'Otros trabajos'].includes(String(merged.serviceType || ''))) {
-            reasons.push(`serviceType no permitido: "${String(merged.serviceType || '')}"`);
-          }
-          if (!['Lo antes posible', 'En 1-3 meses', 'En 3-6 meses', 'Solo estoy valorando opciones'].includes(String(merged.timeline || ''))) {
-            reasons.push(`timeline no permitido: "${String(merged.timeline || '')}"`);
-          }
-          if (!['Menos de 5.000 €', 'Entre 5.000 y 15.000 €', 'Entre 15.000 y 30.000 €', 'Más de 30.000 €', 'Todavía no lo sé'].includes(String(merged.budget || ''))) {
-            reasons.push(`budget no permitido: "${String(merged.budget || '')}"`);
-          }
-          if (merged.privacyAccepted !== true) {
-            reasons.push('privacyAccepted no es true');
-          }
-          if (!['nuevo', 'buscando_colaborador', 'presupuestado', 'cerrado'].includes(String(merged.status || ''))) {
-            reasons.push(`status no permitido: "${String(merged.status || '')}"`);
-          }
-          if ('attachmentsCount' in merged && (typeof merged.attachmentsCount !== 'number' || !Number.isInteger(merged.attachmentsCount) || merged.attachmentsCount < 0 || merged.attachmentsCount > 3)) {
-            reasons.push('attachmentsCount fuera de rango (0-3)');
-          }
-          if ('source' in merged && (typeof merged.source !== 'string' || getUtf8ByteLength(merged.source) > 160)) {
-            reasons.push('source supera 160 bytes o no es texto');
-          }
-          if ('surfaceM2' in merged && (typeof merged.surfaceM2 !== 'number' || merged.surfaceM2 <= 0 || merged.surfaceM2 > 10000)) {
-            reasons.push('surfaceM2 fuera de rango (1-10000)');
-          }
-          const createdAt = existing.createdAt;
-          if (!createdAt || typeof createdAt !== 'object' || !('toDate' in createdAt)) {
-            reasons.push('createdAt no es un Timestamp válido');
-          }
-          const stringLimits: Record<string, number> = {
-            location: 120, description: 3000, name: 120, phone: 30, email: 160,
-            notes: 4000, collaboratorName: 160, sentCollaborators: 3000, invoiceNumber: 40,
-            quoteAddonsJson: 16000, commissionPaymentsJson: 12000, quoteVersionsJson: 8000,
-            commissionTierLabel: 120, collabPaymentsJson: 12000, incidentsJson: 8000,
-            commissionTermsSnapshotJson: 4000, commissionOverrideReason: 400,
-            auditLogJson: 16000, propertyLabel: 200, projectRolesJson: 4000,
-            milestonesJson: 12000, latestSurveyComment: 1000, portalSyncedAt: 40,
-          };
-          for (const [k, maxBytes] of Object.entries(stringLimits)) {
-            if (k in merged && (typeof merged[k] !== 'string' || getUtf8ByteLength(merged[k] as string) > maxBytes)) {
-              reasons.push(`${k} inválido o supera ${maxBytes} bytes`);
+            const refId = merged.referenceId;
+            const seq = merged.sequenceNumber;
+            const yr = merged.year;
+            if (typeof refId !== 'string' || !/^RF-[0-9]{4}-[0-9]{4,6}$/.test(refId)) {
+              reasons.push('referenceId inválido');
+            }
+            if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1 || seq > 999999) {
+              reasons.push(`sequenceNumber inválido (${typeof seq})`);
+            }
+            if (typeof yr !== 'number' || !Number.isInteger(yr) || yr < 2024 || yr > 2100) {
+              reasons.push(`year inválido (${typeof yr})`);
+            }
+            if (typeof refId === 'string' && typeof seq === 'number' && typeof yr === 'number') {
+              const expectedRef = `RF-${yr}-${String(seq).padStart(4, '0')}`;
+              if (refId !== expectedRef) reasons.push(`referenceId no coincide con año/número`);
+            }
+            if (!['Reforma integral', 'Cocina', 'Baño', 'Local comercial', 'Instalaciones', 'Otros trabajos'].includes(String(merged.serviceType || ''))) {
+              reasons.push(`serviceType no permitido: "${String(merged.serviceType || '')}"`);
+            }
+            if (!['Lo antes posible', 'En 1-3 meses', 'En 3-6 meses', 'Solo estoy valorando opciones'].includes(String(merged.timeline || ''))) {
+              reasons.push(`timeline no permitido: "${String(merged.timeline || '')}"`);
+            }
+            if (!['Menos de 5.000 €', 'Entre 5.000 y 15.000 €', 'Entre 15.000 y 30.000 €', 'Más de 30.000 €', 'Todavía no lo sé'].includes(String(merged.budget || ''))) {
+              reasons.push(`budget no permitido: "${String(merged.budget || '')}"`);
+            }
+            if (merged.privacyAccepted !== true) {
+              reasons.push('privacyAccepted no es true');
+            }
+            if (!['nuevo', 'buscando_colaborador', 'presupuestado', 'cerrado'].includes(String(merged.status || ''))) {
+              reasons.push(`status no permitido: "${String(merged.status || '')}"`);
+            }
+            if ('attachmentsCount' in merged && (typeof merged.attachmentsCount !== 'number' || !Number.isInteger(merged.attachmentsCount) || merged.attachmentsCount < 0 || merged.attachmentsCount > 3)) {
+              reasons.push('attachmentsCount fuera de rango (0-3)');
+            }
+            if ('source' in merged && (typeof merged.source !== 'string' || getUtf8ByteLength(merged.source) > 160)) {
+              reasons.push('source supera 160 bytes o no es texto');
+            }
+            if ('surfaceM2' in merged && (typeof merged.surfaceM2 !== 'number' || merged.surfaceM2 <= 0 || merged.surfaceM2 > 10000)) {
+              reasons.push('surfaceM2 fuera de rango (1-10000)');
+            }
+            if ('commissionStatus' in merged && !(COMMISSION_STATUS_OPTIONS as readonly string[]).includes(String(merged.commissionStatus))) {
+              reasons.push(`commissionStatus no permitido: "${String(merged.commissionStatus)}"`);
+            }
+            if ('commissionBillingType' in merged && !(COMMISSION_BILLING_TYPE_OPTIONS as readonly string[]).includes(String(merged.commissionBillingType))) {
+              reasons.push(`commissionBillingType no permitido: "${String(merged.commissionBillingType)}"`);
+            }
+            if ('commissionMode' in merged && !(COMMISSION_MODE_OPTIONS as readonly string[]).includes(String(merged.commissionMode))) {
+              reasons.push(`commissionMode no permitido: "${String(merged.commissionMode)}"`);
+            }
+            if ('commissionPaymentMethod' in merged && !(COLLAB_PAYMENT_METHOD_OPTIONS as readonly string[]).includes(String(merged.commissionPaymentMethod))) {
+              reasons.push(`commissionPaymentMethod no permitido: "${String(merged.commissionPaymentMethod)}"`);
+            }
+            if ('closureReason' in merged && !(CLOSURE_REASON_OPTIONS as readonly string[]).includes(String(merged.closureReason))) {
+              reasons.push(`closureReason no permitido: "${String(merged.closureReason)}"`);
+            }
+            const numRanges: Array<[string, number, number]> = [
+              ['quoteAmount', 0, 10000000],
+              ['commissionPercent', 0, 100],
+              ['commissionAmount', 0, 10000000],
+              ['commissionFixedAmount', 0, 10000000],
+              ['acquisitionCost', 0, 1000000],
+              ['latestSurveyRating', 1, 5],
+            ];
+            for (const [k, minVal, maxVal] of numRanges) {
+              if (k in merged && (typeof merged[k] !== 'number' || !Number.isFinite(merged[k] as number) || (merged[k] as number) < minVal || (merged[k] as number) > maxVal)) {
+                reasons.push(`${k} fuera de rango (${minVal}-${maxVal})`);
+              }
+            }
+            const createdAt = existing.createdAt;
+            if (!createdAt || typeof createdAt !== 'object' || !('toDate' in createdAt)) {
+              reasons.push('createdAt no es un Timestamp válido');
+            }
+            const stringLimits: Record<string, number> = {
+              location: 120, description: 3000, name: 120, phone: 30, email: 160,
+              notes: 4000, collaboratorName: 160, sentCollaborators: 3000, invoiceNumber: 40,
+              quoteAddonsJson: 16000, commissionPaymentsJson: 12000, quoteVersionsJson: 8000,
+              commissionTierLabel: 120, collabPaymentsJson: 12000, incidentsJson: 8000,
+              commissionTermsSnapshotJson: 4000, commissionOverrideReason: 400,
+              auditLogJson: 16000, propertyLabel: 200, projectRolesJson: 4000,
+              milestonesJson: 12000, latestSurveyComment: 1000, portalSyncedAt: 40,
+            };
+            for (const [k, maxBytes] of Object.entries(stringLimits)) {
+              if (k in merged && (typeof merged[k] !== 'string' || getUtf8ByteLength(merged[k] as string) > maxBytes)) {
+                reasons.push(`${k} inválido o supera ${maxBytes} bytes`);
+              }
+            }
+            const idFields = ['collaboratorId', 'clientAccountId', 'propertyId'];
+            for (const k of idFields) {
+              if (k in merged && (typeof merged[k] !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(merged[k] as string))) {
+                reasons.push(`${k} tiene formato de ID inválido`);
+              }
+            }
+            const dateFields = ['commissionPaidDate', 'nextFollowUpDate', 'assignedDate', 'acceptedQuoteDate'];
+            for (const k of dateFields) {
+              if (k in merged && (typeof merged[k] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(merged[k] as string))) {
+                reasons.push(`${k} no es fecha YYYY-MM-DD`);
+              }
+            }
+            if (typeof merged.description === 'string' && getUtf8ByteLength(merged.description) < 10) {
+              reasons.push('description tiene menos de 10 bytes');
+            }
+            if (!/^[a-zA-Z0-9_-]{1,128}$/.test(leadId)) {
+              reasons.push(`leadId con formato inválido: "${leadId}"`);
+            }
+            if (typeof merged.location === 'string' && getUtf8ByteLength(merged.location) < 2) {
+              reasons.push('location tiene menos de 2 bytes');
+            }
+            if (typeof merged.name === 'string' && getUtf8ByteLength(merged.name) < 2) {
+              reasons.push('name tiene menos de 2 bytes');
+            }
+            if (typeof merged.phone === 'string' && (getUtf8ByteLength(merged.phone) < 7 || getUtf8ByteLength(merged.phone) > 30 || !/^[0-9+() .-]+$/.test(merged.phone))) {
+              reasons.push(`phone no cumple formato/longitud (${getUtf8ByteLength(merged.phone)} bytes)`);
+            }
+            if (typeof merged.email === 'string' && (getUtf8ByteLength(merged.email) < 5 || getUtf8ByteLength(merged.email) > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(merged.email))) {
+              reasons.push(`email no cumple formato/longitud (${getUtf8ByteLength(merged.email)} bytes)`);
+            }
+            const currentUser = auth.currentUser;
+            if (!currentUser) {
+              reasons.push('No hay sesión activa en Firebase Auth');
+            } else {
+              const emailLower = (currentUser.email || '').toLowerCase();
+              if (!currentUser.emailVerified) {
+                reasons.push(`Correo no verificado (${currentUser.email || 'sin email'})`);
+              } else if (emailLower !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+                try {
+                  const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
+                  if (!adminSnap.exists()) {
+                    reasons.push(`Usuario ${currentUser.email} sin documento en /admins/${currentUser.uid}`);
+                  } else {
+                    const ad = adminSnap.data() as Record<string, unknown>;
+                    const role = String(ad.role || '');
+                    const active = !('active' in ad) || ad.active === true;
+                    if (!active) {
+                      reasons.push(`Usuario ${currentUser.email} está desactivado en /admins`);
+                    } else if (!['superadmin', 'admin', 'gestor'].includes(role)) {
+                      reasons.push(`Rol "${role}" sin permiso de edición operativa en expedientes (${currentUser.email})`);
+                    }
+                  }
+                } catch {
+                  reasons.push(`No se pudo comprobar rol de ${currentUser.email}`);
+                }
+              }
+            }
+            const changedKeys = Object.keys(payload).filter((k) => {
+              if (k === 'updatedAt') return false;
+              return JSON.stringify(existing[k]) !== JSON.stringify(merged[k]);
+            });
+            if (reasons.length === 0) {
+              reasons.push(
+                `Regla Firestore denegada sin fallo local (usuario: ${currentUser?.email || 'anon'}, verificada: ${String(currentUser?.emailVerified)}, cambios: ${changedKeys.join(', ') || 'solo updatedAt'})`,
+              );
             }
           }
-          const idFields = ['collaboratorId', 'clientAccountId', 'propertyId'];
-          for (const k of idFields) {
-            if (k in merged && (typeof merged[k] !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(merged[k] as string))) {
-              reasons.push(`${k} tiene formato de ID inválido`);
-            }
-          }
-          const dateFields = ['commissionPaidDate', 'nextFollowUpDate', 'assignedDate', 'acceptedQuoteDate'];
-          for (const k of dateFields) {
-            if (k in merged && (typeof merged[k] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(merged[k] as string))) {
-              reasons.push(`${k} no es fecha YYYY-MM-DD`);
-            }
-          }
-          if (typeof merged.description === 'string' && getUtf8ByteLength(merged.description) < 10) {
-            reasons.push('description tiene menos de 10 bytes');
-          }
-          if (typeof merged.phone === 'string' && (merged.phone.length < 7 || !/^[0-9+() .-]+$/.test(merged.phone))) {
-            reasons.push('phone no cumple formato/longitud');
-          }
-          if (typeof merged.email === 'string' && (merged.email.length < 5 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(merged.email))) {
-            reasons.push('email no cumple formato');
-          }
-          if ('commissionStatus' in merged && !['pendiente', 'pendiente_devengo', 'devengada', 'facturada', 'cobrada'].includes(String(merged.commissionStatus))) {
-            reasons.push(`commissionStatus inválido: "${String(merged.commissionStatus)}"`);
-          }
-          if ('commissionBillingType' in merged && !['facturable', 'efectivo'].includes(String(merged.commissionBillingType))) {
-            reasons.push(`commissionBillingType inválido: "${String(merged.commissionBillingType)}"`);
-          }
-          if ('commissionMode' in merged && !['hibrida', 'porcentaje', 'fijo', 'tramo'].includes(String(merged.commissionMode))) {
-            reasons.push(`commissionMode inválido: "${String(merged.commissionMode)}"`);
-          }
-          if ('commissionPaymentMethod' in merged && !['transferencia', 'tarjeta', 'efectivo', 'bizum', 'otro'].includes(String(merged.commissionPaymentMethod))) {
-            reasons.push(`commissionPaymentMethod inválido: "${String(merged.commissionPaymentMethod)}"`);
-          }
-          if ('closureReason' in merged && !['ganada', 'precio', 'sin_respuesta', 'fuera_zona', 'cancelada'].includes(String(merged.closureReason))) {
-            reasons.push(`closureReason inválido: "${String(merged.closureReason)}"`);
-          }
-          const numRanges: Record<string, [number, number]> = {
-            quoteAmount: [0, 10000000], commissionPercent: [0, 100], commissionAmount: [0, 10000000],
-            commissionFixedAmount: [0, 10000000], acquisitionCost: [0, 1000000], latestSurveyRating: [1, 5],
-          };
-          for (const [k, [min, max]] of Object.entries(numRanges)) {
-            if (k in merged && (typeof merged[k] !== 'number' || !Number.isFinite(merged[k] as number) || (merged[k] as number) < min || (merged[k] as number) > max)) {
-              reasons.push(`${k} fuera de rango (${min}-${max})`);
-            }
-          }
-          if (reasons.length === 0) {
-            reasons.push(`Ningún campo falló la validación local (claves enviadas: ${Object.keys(payload).join(', ')})`);
-          }
+        } catch (diagErr) {
+          reasons.push(`No se pudo inspeccionar el documento: ${diagErr instanceof Error ? diagErr.message : String(diagErr)}`);
         }
-      } catch (diagErr) {
-        reasons.push(`No se pudo inspeccionar el documento: ${diagErr instanceof Error ? diagErr.message : String(diagErr)}`);
+        console.error('Lead update rule diagnosis:', { leadId, reasons });
+        throw new Error(`[lead-rule-check] ${reasons.join(' · ')}`);
       }
-      console.error('Lead update rule diagnosis:', { leadId, reasons });
-      throw new Error(`[lead-rule-check] ${reasons.join(' · ')}`);
+      handleFirestoreError(error, OperationType.UPDATE, path);
     }
-    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
   // Keep public non-PII status mirror synced when referenceId & (status, serviceType or publicStatusMirror) are provided

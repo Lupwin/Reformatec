@@ -4,6 +4,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -12,7 +13,8 @@ import {
   type Timestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { truncateUtf8 } from '../utils/commissions';
 
 export const COLLABORATOR_STATUS_OPTIONS = [
   'nuevo',
@@ -396,12 +398,12 @@ export async function updateAdminCollaborator(
   };
   if (patch.status !== undefined) payload.status = patch.status;
   if (patch.internalNotes !== undefined) {
-    payload.internalNotes = patch.internalNotes.slice(0, 4000);
+    payload.internalNotes = truncateUtf8(patch.internalNotes, 4000);
   }
-  if (patch.provinces !== undefined) payload.provinces = patch.provinces.trim().slice(0, 200);
-  if (patch.specialties !== undefined) payload.specialties = patch.specialties.trim().slice(0, 300);
+  if (patch.provinces !== undefined) payload.provinces = truncateUtf8(patch.provinces.trim(), 200);
+  if (patch.specialties !== undefined) payload.specialties = truncateUtf8(patch.specialties.trim(), 300);
   if (patch.website !== undefined) {
-    const clean = (patch.website || '').trim().slice(0, 200);
+    const clean = truncateUtf8((patch.website || '').trim(), 200);
     payload.website = clean ? clean : deleteField();
   }
   if (patch.entityType !== undefined) {
@@ -411,7 +413,7 @@ export async function updateAdminCollaborator(
         : deleteField();
   }
   if (patch.monthlyCapacity !== undefined) {
-    const clean = (patch.monthlyCapacity || '').trim().slice(0, 60);
+    const clean = truncateUtf8((patch.monthlyCapacity || '').trim(), 60);
     payload.monthlyCapacity = clean ? clean : deleteField();
   }
   if (patch.hasInsurance !== undefined) {
@@ -427,7 +429,7 @@ export async function updateAdminCollaborator(
   }
   const strFieldPatch = (key: string, val: string | null | undefined, max: number) => {
     if (val === undefined) return;
-    const clean = (val || '').trim().slice(0, max);
+    const clean = truncateUtf8((val || '').trim(), max);
     payload[key] = clean ? clean : deleteField();
   };
   strFieldPatch('insuranceInsurer', patch.insuranceInsurer, 120);
@@ -502,7 +504,7 @@ export async function updateAdminCollaborator(
     }
   }
   if (patch.customCommissionTiersJson !== undefined) {
-    const clean = (patch.customCommissionTiersJson || '').trim().slice(0, 6000);
+    const clean = truncateUtf8((patch.customCommissionTiersJson || '').trim(), 6000);
     payload.customCommissionTiersJson = clean ? clean : deleteField();
   }
   if (patch.commissionEffectiveDate !== undefined) {
@@ -511,7 +513,7 @@ export async function updateAdminCollaborator(
       cleanEff && /^\d{4}-\d{2}-\d{2}$/.test(cleanEff) ? cleanEff : deleteField();
   }
   if (patch.commissionSpecialties !== undefined) {
-    const cleanSpec = (patch.commissionSpecialties || '').trim().slice(0, 300);
+    const cleanSpec = truncateUtf8((patch.commissionSpecialties || '').trim(), 300);
     payload.commissionSpecialties = cleanSpec ? cleanSpec : deleteField();
   }
   if (patch.contractAccepted !== undefined) {
@@ -532,9 +534,48 @@ export async function updateAdminCollaborator(
     }
   }
 
+  const changedPayloadKeys = Object.keys(payload).filter((k) => k !== 'updatedAt');
+  if (changedPayloadKeys.length === 0) {
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'collaborators', collabId), payload);
   } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
+      const reasons: string[] = [];
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        reasons.push('No hay sesión activa en Firebase Auth');
+      } else if (!currentUser.emailVerified) {
+        reasons.push(`Correo no verificado (${currentUser.email || 'sin email'})`);
+      } else if ((currentUser.email || '').toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
+          if (!adminSnap.exists()) {
+            reasons.push(`Usuario ${currentUser.email} sin documento en /admins/${currentUser.uid}`);
+          } else {
+            const ad = adminSnap.data() as Record<string, unknown>;
+            const role = String(ad.role || '');
+            const active = !('active' in ad) || ad.active === true;
+            if (!active) {
+              reasons.push(`Usuario ${currentUser.email} desactivado en /admins`);
+            } else if (!['superadmin', 'admin', 'gestor'].includes(role)) {
+              reasons.push(`Rol "${role}" sin permiso de edición en colaboradores (${currentUser.email})`);
+            }
+          }
+        } catch {
+          reasons.push(`No se pudo comprobar el rol de ${currentUser.email}`);
+        }
+      }
+      if (reasons.length === 0) {
+        reasons.push(
+          `Permiso denegado en Firestore (usuario: ${currentUser?.email || 'anon'}, verificada: ${String(currentUser?.emailVerified)}, cambios: ${changedPayloadKeys.join(', ')})`,
+        );
+      }
+      throw new Error(`[collab-rule-check] ${reasons.join(' · ')}`);
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

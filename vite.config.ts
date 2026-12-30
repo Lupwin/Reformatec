@@ -22,11 +22,12 @@ export default defineConfig(() => {
           'assets/icon-192.png',
           'assets/icon-512.png',
           'assets/reformatec-email-logo.png',
+          'manifest-admin.webmanifest',
         ],
-        manifest: false, // Uses public/manifest.webmanifest as single source of truth
+        manifest: false, // Uses public/manifest.webmanifest / manifest-admin.webmanifest as source of truth
         workbox: {
           globPatterns: ['**/*.{js,css,html,woff2}'],
-          globIgnores: ['**/assets/images/**', '**/src/assets/**'],
+          globIgnores: ['**/assets/images/**', '**/assets/aistudio/**', '**/src/assets/**'],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/admin/, /^\/aprobar/, /^\/portal/],
           runtimeCaching: [
@@ -62,7 +63,8 @@ export default defineConfig(() => {
       }),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Also prerenders public SEO meta and sitemap.xml.
+      // in production builds, strips unreferenced chat screenshots from dist/,
+      // and prerenders public SEO meta and sitemap.xml.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -71,6 +73,10 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
+          const distAistudio = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(distAistudio)) {
+            fs.rmSync(distAistudio, {recursive: true, force: true});
+          }
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {

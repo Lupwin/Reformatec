@@ -374,7 +374,7 @@ export async function verifyAllInvoiceHashChains(): Promise<{
 export async function fetchInvoiceCounters(): Promise<InvoiceCounterRecord[]> {
   const path = 'invoiceCounters';
   try {
-    const snap = await getDocs(collection(db, path));
+    const snap = await getDocs(query(collection(db, path), limit(50)));
     return snap.docs.map((d) => {
       const data = d.data();
       return {

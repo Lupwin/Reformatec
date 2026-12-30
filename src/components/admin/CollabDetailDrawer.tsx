@@ -36,6 +36,7 @@ import {
   parseCustomTiersJson,
   serializeCustomTiers,
 } from '../../utils/commissions';
+import { buildCollaboratorDiffPatch } from '../../utils/collabPatch';
 import {
   applyWaTemplate,
   computeCollaboratorStats,
@@ -287,36 +288,45 @@ export function CollabDetailDrawer({
     }
     const nextCustomTiersRaw = serializeCustomTiers(customTiers);
 
+    const complianceJson = serializeComplianceDocs(complianceDocs);
+    const diffPatch = buildCollaboratorDiffPatch(collab, {
+      status,
+      provinces,
+      specialties,
+      entityType,
+      monthlyCapacity,
+      website,
+      hasInsurance,
+      insuranceExpiryDate,
+      insuranceInsurer,
+      insurancePolicyNumber,
+      taxId,
+      fiscalAddress,
+      legalRepName,
+      legalRepRole,
+      legalRepId,
+      verificationStatus,
+      defaultCommissionPercent: parsedPct,
+      defaultFixedFee: parsedFixed,
+      customCommissionTiersJson: nextCustomTiersRaw,
+      commissionEffectiveDate,
+      commissionSpecialties,
+      contractAccepted,
+      contractAcceptedDate,
+      nextFollowUpDate,
+      internalNotes,
+      complianceJson,
+      portalEnabled,
+    });
+
+    if (Object.keys(diffPatch).length === 0) {
+      setSaveMsg('Sin cambios pendientes.');
+      setSaving(false);
+      return;
+    }
+
     try {
-      await updateAdminCollaborator(collab.id, {
-        status,
-        provinces,
-        specialties,
-        entityType: entityType || null,
-        monthlyCapacity: monthlyCapacity.trim() || null,
-        website: website.trim() || null,
-        hasInsurance,
-        insuranceExpiryDate: insuranceExpiryDate || null,
-        insuranceInsurer: insuranceInsurer.trim() || null,
-        insurancePolicyNumber: insurancePolicyNumber.trim() || null,
-        taxId: taxId.trim() || null,
-        fiscalAddress: fiscalAddress.trim() || null,
-        legalRepName: legalRepName.trim() || null,
-        legalRepRole: legalRepRole.trim() || null,
-        legalRepId: legalRepId.trim() || null,
-        verificationStatus,
-        defaultCommissionPercent: parsedPct,
-        defaultFixedFee: parsedFixed,
-        customCommissionTiersJson: nextCustomTiersRaw || null,
-        commissionEffectiveDate: commissionEffectiveDate || null,
-        commissionSpecialties: commissionSpecialties.trim() || null,
-        contractAccepted,
-        contractAcceptedDate: contractAcceptedDate || null,
-        nextFollowUpDate: nextFollowUpDate || null,
-        internalNotes,
-        complianceJson: serializeComplianceDocs(complianceDocs),
-        portalEnabled,
-      });
+      await updateAdminCollaborator(collab.id, diffPatch);
       const updatedCollab: CollaboratorRecord = {
         ...collab,
         status,
@@ -351,8 +361,13 @@ export function CollabDetailDrawer({
       onUpdated(updatedCollab);
       setSaveMsg('Cambios guardados.');
       setConfirmDiscard(false);
-    } catch {
-      setSaveError('No se pudieron guardar los cambios del colaborador.');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      if (msg.includes('[collab-rule-check]')) {
+        setSaveError(`No se pudo guardar (${msg.replace('[collab-rule-check]', '').trim()}).`);
+      } else {
+        setSaveError('No se pudieron guardar los cambios del colaborador.');
+      }
     } finally {
       setSaving(false);
     }

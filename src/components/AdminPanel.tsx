@@ -1,3 +1,4 @@
+import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   AlertTriangle,
@@ -28,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { type DocumentData, type QueryDocumentSnapshot } from 'firebase/firestore';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SERVICE_OPTIONS } from '../config/site';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
@@ -94,23 +95,59 @@ import {
   isB2BAccountType,
 } from '../services/clientAccountsStore';
 import { fetchAdminProperties, type PropertyRecord } from '../services/propertiesStore';
-import { AgendaView } from './admin/AgendaView';
-import { BillingView } from './admin/BillingView';
-import { ClientAccountModal } from './admin/ClientAccountModal';
-import { ClientDetailDrawer } from './admin/ClientDetailDrawer';
-import { CollabDetailDrawer } from './admin/CollabDetailDrawer';
-import { CommercialProtectionModal } from './admin/CommercialProtectionModal';
-import { ContractDetailDrawer } from './admin/ContractDetailDrawer';
-import { ContractGeneratorModal } from './admin/ContractGeneratorModal';
-import { ContractsView } from './admin/ContractsView';
-import { LeadDetailDrawer } from './admin/LeadDetailDrawer';
-import { PrintSheetModal } from './admin/PrintSheetModal';
-import { PropertiesView } from './admin/PropertiesView';
-import { PropertyModal } from './admin/PropertyModal';
-import { QuickCloseLeadModal } from './admin/QuickCloseLeadModal';
-import { RepeatLeadModal } from './admin/RepeatLeadModal';
-import { SiteConfigView } from './admin/SiteConfigView';
-import { TemplatesModal } from './admin/TemplatesModal';
+const AgendaView = lazy(() =>
+  import('./admin/AgendaView').then((m) => ({ default: m.AgendaView })),
+);
+const BillingView = lazy(() =>
+  import('./admin/BillingView').then((m) => ({ default: m.BillingView })),
+);
+const ClientAccountModal = lazy(() =>
+  import('./admin/ClientAccountModal').then((m) => ({ default: m.ClientAccountModal })),
+);
+const ClientDetailDrawer = lazy(() =>
+  import('./admin/ClientDetailDrawer').then((m) => ({ default: m.ClientDetailDrawer })),
+);
+const CollabDetailDrawer = lazy(() =>
+  import('./admin/CollabDetailDrawer').then((m) => ({ default: m.CollabDetailDrawer })),
+);
+const CommercialProtectionModal = lazy(() =>
+  import('./admin/CommercialProtectionModal').then((m) => ({
+    default: m.CommercialProtectionModal,
+  })),
+);
+const ContractDetailDrawer = lazy(() =>
+  import('./admin/ContractDetailDrawer').then((m) => ({ default: m.ContractDetailDrawer })),
+);
+const ContractGeneratorModal = lazy(() =>
+  import('./admin/ContractGeneratorModal').then((m) => ({ default: m.ContractGeneratorModal })),
+);
+const ContractsView = lazy(() =>
+  import('./admin/ContractsView').then((m) => ({ default: m.ContractsView })),
+);
+const LeadDetailDrawer = lazy(() =>
+  import('./admin/LeadDetailDrawer').then((m) => ({ default: m.LeadDetailDrawer })),
+);
+const PrintSheetModal = lazy(() =>
+  import('./admin/PrintSheetModal').then((m) => ({ default: m.PrintSheetModal })),
+);
+const PropertiesView = lazy(() =>
+  import('./admin/PropertiesView').then((m) => ({ default: m.PropertiesView })),
+);
+const PropertyModal = lazy(() =>
+  import('./admin/PropertyModal').then((m) => ({ default: m.PropertyModal })),
+);
+const QuickCloseLeadModal = lazy(() =>
+  import('./admin/QuickCloseLeadModal').then((m) => ({ default: m.QuickCloseLeadModal })),
+);
+const RepeatLeadModal = lazy(() =>
+  import('./admin/RepeatLeadModal').then((m) => ({ default: m.RepeatLeadModal })),
+);
+const SiteConfigView = lazy(() =>
+  import('./admin/SiteConfigView').then((m) => ({ default: m.SiteConfigView })),
+);
+const TemplatesModal = lazy(() =>
+  import('./admin/TemplatesModal').then((m) => ({ default: m.TemplatesModal })),
+);
 import { useFirebaseAuth } from './FirebaseProvider';
 import { useSiteConfig } from './SiteConfigProvider';
 import {
@@ -133,11 +170,53 @@ import {
   fetchAdminPortalSubmissions,
   type PortalSubmissionRecord,
 } from '../services/portalStore';
-import { AnalyticsView } from './admin/AnalyticsView';
-import { IssueInvoiceModal } from './admin/IssueInvoiceModal';
 import { PortalSubmissionsPanel } from './admin/PortalSubmissionsPanel';
-import { TeamAuditView } from './admin/TeamAuditView';
-import { WhiteLabelWizardModal } from './admin/WhiteLabelWizardModal';
+
+const AnalyticsView = lazy(() =>
+  import('./admin/AnalyticsView').then((m) => ({ default: m.AnalyticsView })),
+);
+const IssueInvoiceModal = lazy(() =>
+  import('./admin/IssueInvoiceModal').then((m) => ({ default: m.IssueInvoiceModal })),
+);
+const TeamAuditView = lazy(() =>
+  import('./admin/TeamAuditView').then((m) => ({ default: m.TeamAuditView })),
+);
+const WhiteLabelWizardModal = lazy(() =>
+  import('./admin/WhiteLabelWizardModal').then((m) => ({ default: m.WhiteLabelWizardModal })),
+);
+
+const VALID_ADMIN_TABS: readonly AdminTab[] = [
+  'hoy',
+  'solicitudes',
+  'clientes',
+  'inmuebles',
+  'colaboradores',
+  'facturacion',
+  'contratos',
+  'analitica',
+  'equipo',
+  'web',
+];
+
+function AdminSectionFallback({ label = 'Cargando sección...' }: { label?: string }) {
+  return (
+    <div className="flex items-center justify-center gap-2 border border-[#14263D]/12 bg-white px-4 py-12 text-xs font-medium text-[#5a6470]">
+      <Loader2 className="h-4 w-4 animate-spin text-[#005AA7]" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+function AdminOverlayFallback() {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14263D]/35 backdrop-blur-[1px]">
+      <div className="flex items-center gap-2.5 rounded-xl bg-white px-4 py-3 text-xs font-semibold text-[#14263D] shadow-xl">
+        <Loader2 className="h-4 w-4 animate-spin text-[#005AA7]" />
+        <span>Cargando ficha...</span>
+      </div>
+    </div>
+  );
+}
 
 interface AdminPanelProps {
   onClose: () => void;
@@ -186,8 +265,33 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   } = useFirebaseAuth();
   const { config: siteConfig } = useSiteConfig();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('hoy');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => {
+    if (typeof window === 'undefined') return 'hoy';
+    const raw = new URLSearchParams(window.location.search).get('tab');
+    return raw && (VALID_ADMIN_TABS as readonly string[]).includes(raw) ? (raw as AdminTab) : 'hoy';
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Switch active Web App Manifest to /manifest-admin.webmanifest so installing from /admin
+  // creates a standalone "Reformatec Gestión" home-screen icon opening /admin directly.
+  useEffect(() => {
+    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const prevManifestHref = manifestLink?.getAttribute('href') || '/manifest.webmanifest';
+    if (manifestLink) {
+      manifestLink.setAttribute('href', '/manifest-admin.webmanifest');
+    }
+    const appleTitle = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-title"]',
+    );
+    const prevAppleTitle = appleTitle?.getAttribute('content') || 'Reformatec';
+    if (appleTitle) {
+      appleTitle.setAttribute('content', 'Reformatec Gestión');
+    }
+    return () => {
+      if (manifestLink) manifestLink.setAttribute('href', prevManifestHref);
+      if (appleTitle) appleTitle.setAttribute('content', prevAppleTitle);
+    };
+  }, []);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -1119,7 +1223,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Actualizar</span>
               </button>
-              <PWAInstallButton className="hidden rounded-lg sm:inline-flex" />
+              <PWAInstallButton label="Instalar panel" showManualFallback />
               <button
                 type="button"
                 onClick={onClose}
@@ -1212,19 +1316,21 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               onUpdated={() => void loadPortalAndTokens()}
               onNotify={showToast}
             />
-            <AgendaView
-              leads={leads}
-              collaborators={collaborators}
-              contracts={contracts}
-              protections={protections}
-              portalSubmissions={portalSubmissions}
-              approvalTokens={approvalTokens}
-              opsSettings={opsSettings}
-              onOpenLead={setSelectedLead}
-              onOpenCollab={setSelectedCollab}
-              onOpenContract={(c) => setSelectedContractId(c.id)}
-              onOpenContractsTab={() => setActiveTab('contratos')}
-            />
+            <Suspense fallback={<AdminSectionFallback label="Cargando agenda..." />}>
+              <AgendaView
+                leads={leads}
+                collaborators={collaborators}
+                contracts={contracts}
+                protections={protections}
+                portalSubmissions={portalSubmissions}
+                approvalTokens={approvalTokens}
+                opsSettings={opsSettings}
+                onOpenLead={setSelectedLead}
+                onOpenCollab={setSelectedCollab}
+                onOpenContract={(c) => setSelectedContractId(c.id)}
+                onOpenContractsTab={() => setActiveTab('contratos')}
+              />
+            </Suspense>
           </>
         )}
 
@@ -1787,30 +1893,32 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         )}
 
         {activeTab === 'inmuebles' && (
-          <PropertiesView
-            properties={properties}
-            accounts={clientAccounts}
-            leads={leads}
-            brandName={siteConfig.brandName}
-            onAddProperty={() => setPropertyModalState({})}
-            onEditProperty={(prop) => setPropertyModalState({ property: prop })}
-            onCreateProjectForProperty={(prop) => {
-              const linkedAcc = prop.clientAccountId
-                ? accountById.get(prop.clientAccountId)
-                : undefined;
-              setRepeatTarget({
-                name: linkedAcc?.displayName || prop.clientName || prop.ownerName || prop.label,
-                phone: linkedAcc?.primaryPhone || prop.ownerContact || '',
-                email: linkedAcc?.primaryEmail || '',
-                location: prop.city,
-                clientAccountId: prop.clientAccountId,
-                propertyId: prop.id,
-                propertyLabel: `${prop.propertyCode} · ${prop.label}`,
-                clientGroupKey: prop.clientGroupKey,
-              });
-            }}
-            onOpenLead={setSelectedLead}
-          />
+          <Suspense fallback={<AdminSectionFallback label="Cargando inmuebles..." />}>
+            <PropertiesView
+              properties={properties}
+              accounts={clientAccounts}
+              leads={leads}
+              brandName={siteConfig.brandName}
+              onAddProperty={() => setPropertyModalState({})}
+              onEditProperty={(prop) => setPropertyModalState({ property: prop })}
+              onCreateProjectForProperty={(prop) => {
+                const linkedAcc = prop.clientAccountId
+                  ? accountById.get(prop.clientAccountId)
+                  : undefined;
+                setRepeatTarget({
+                  name: linkedAcc?.displayName || prop.clientName || prop.ownerName || prop.label,
+                  phone: linkedAcc?.primaryPhone || prop.ownerContact || '',
+                  email: linkedAcc?.primaryEmail || '',
+                  location: prop.city,
+                  clientAccountId: prop.clientAccountId,
+                  propertyId: prop.id,
+                  propertyLabel: `${prop.propertyCode} · ${prop.label}`,
+                  clientGroupKey: prop.clientGroupKey,
+                });
+              }}
+              onOpenLead={setSelectedLead}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'colaboradores' && (
@@ -1970,73 +2078,83 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         )}
 
         {activeTab === 'facturacion' && (
-          <BillingView
-            leads={leads}
-            collaborators={collaborators}
-            contracts={contracts}
-            invoices={invoices}
-            opsSettings={opsSettings}
-            canManageBilling={permissions.canManageBilling}
-            onNewInvoice={() => setInvoiceModalState({ series: 'ordinaria' })}
-            onEditDraft={(inv) => setInvoiceModalState({ series: inv.series, draftInvoice: inv })}
-            onRectifyInvoice={(inv) =>
-              setInvoiceModalState({ series: 'rectificativa', rectifyInvoice: inv })
-            }
-            onInvoicesChanged={() => void loadInvoices()}
-            onNotify={showToast}
-            onOpenLead={setSelectedLead}
-            onLeadUpdated={(next) => {
-              setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)));
-              showToast(`Factura actualizada en ${next.referenceId}.`);
-            }}
-          />
+          <Suspense fallback={<AdminSectionFallback label="Cargando facturación..." />}>
+            <BillingView
+              leads={leads}
+              collaborators={collaborators}
+              contracts={contracts}
+              invoices={invoices}
+              opsSettings={opsSettings}
+              canManageBilling={permissions.canManageBilling}
+              onNewInvoice={() => setInvoiceModalState({ series: 'ordinaria' })}
+              onEditDraft={(inv) => setInvoiceModalState({ series: inv.series, draftInvoice: inv })}
+              onRectifyInvoice={(inv) =>
+                setInvoiceModalState({ series: 'rectificativa', rectifyInvoice: inv })
+              }
+              onInvoicesChanged={() => void loadInvoices()}
+              onNotify={showToast}
+              onOpenLead={setSelectedLead}
+              onLeadUpdated={(next) => {
+                setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)));
+                showToast(`Factura actualizada en ${next.referenceId}.`);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'contratos' && (
-          <ContractsView
-            contracts={contracts}
-            templates={contractTemplates}
-            protections={protections}
-            collaborators={collaborators}
-            leads={leads}
-            loading={loadingContracts}
-            adminEmail={user.email || ''}
-            onReload={loadContractsData}
-            onOpenGenerator={(opts) => setGeneratorState(opts || {})}
-            onOpenContract={(c) => setSelectedContractId(c.id)}
-            onToast={showToast}
-          />
+          <Suspense fallback={<AdminSectionFallback label="Cargando contratos..." />}>
+            <ContractsView
+              contracts={contracts}
+              templates={contractTemplates}
+              protections={protections}
+              collaborators={collaborators}
+              leads={leads}
+              loading={loadingContracts}
+              adminEmail={user.email || ''}
+              onReload={loadContractsData}
+              onOpenGenerator={(opts) => setGeneratorState(opts || {})}
+              onOpenContract={(c) => setSelectedContractId(c.id)}
+              onToast={showToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'analitica' && (
-          <AnalyticsView leads={leads} collaborators={collaborators} />
+          <Suspense fallback={<AdminSectionFallback label="Cargando analítica..." />}>
+            <AnalyticsView leads={leads} collaborators={collaborators} />
+          </Suspense>
         )}
 
         {activeTab === 'equipo' && userRole && (
-          <TeamAuditView
-            currentEmail={user.email || ''}
-            currentRole={userRole}
-            permissions={permissions}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<AdminSectionFallback label="Cargando equipo..." />}>
+            <TeamAuditView
+              currentEmail={user.email || ''}
+              currentRole={userRole}
+              permissions={permissions}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'web' && permissions.canManageConfig && (
-          <SiteConfigView
-            actorEmail={user.email || ''}
-            actorRole={userRole || ''}
-            onNotify={showToast}
-            onOpenWhiteLabelWizard={() => setShowWhiteLabelWizard(true)}
-            onDataPurged={() => {
-              setSelectedLead(null);
-              setSelectedCollab(null);
-              setSelectedContractId(null);
-              void loadLeads();
-              void loadCollaborators();
-              void loadContractsData();
-              void loadExtraModules();
-            }}
-          />
+          <Suspense fallback={<AdminSectionFallback label="Cargando configuración..." />}>
+            <SiteConfigView
+              actorEmail={user.email || ''}
+              actorRole={userRole || ''}
+              onNotify={showToast}
+              onOpenWhiteLabelWizard={() => setShowWhiteLabelWizard(true)}
+              onDataPurged={() => {
+                setSelectedLead(null);
+                setSelectedCollab(null);
+                setSelectedContractId(null);
+                void loadLeads();
+                void loadCollaborators();
+                void loadContractsData();
+                void loadExtraModules();
+              }}
+            />
+          </Suspense>
         )}
         </main>
       </div>
@@ -2088,7 +2206,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         </button>
       </nav>
 
-      {/* Modals & Drawers */}
+      {/* Modals & Drawers (lazy-loaded on demand) */}
+      <Suspense fallback={<AdminOverlayFallback />}>
       {selectedLead && (
         <LeadDetailDrawer
           lead={selectedLead}
@@ -2457,6 +2576,9 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           onClose={() => setInvoiceModalState(null)}
         />
       )}
+      </Suspense>
+
+      <OfflineIndicator />
     </div>
   );
 }

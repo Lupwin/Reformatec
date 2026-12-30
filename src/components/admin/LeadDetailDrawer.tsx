@@ -1273,67 +1273,165 @@ export function LeadDetailDrawer({
       auditDiffs.length > 0 ? appendAuditEntries(auditLogJson, auditDiffs) : auditLogJson;
 
     try {
-      await updateAdminLead(lead.id, {
+      const nextPropertyLabel = (() => {
+        const p = properties.find((item) => item.id === propertyId);
+        return p ? `${p.propertyCode} · ${p.label}` : '';
+      })();
+      const nextCommStatusValue: CommissionStatus | null =
+        parsedQuote !== undefined || nextCommAmount !== null || cleanPayments.length > 0
+          ? effectiveCommStatus
+          : null;
+
+      const patchPayload: Parameters<typeof updateAdminLead>[1] = {
         referenceId: lead.referenceId,
-        status,
-        closureReason: nextClosure,
-        collaboratorId: collaboratorId || null,
-        collaboratorName,
-        assignedDate: effectiveAssignedDate || null,
-        acceptedQuoteDate: effectiveAcceptedDate || null,
-        quoteAmount: parsedQuote !== undefined ? parsedQuote : null,
-        quoteVersionsJson: nextVersionsRaw || null,
-        commissionMode,
-        commissionTierLabel: commissionTierLabel.trim() || null,
-        commissionFixedAmount: parsedFixedAmount !== undefined ? parsedFixedAmount : null,
-        commissionPercent: parsedPct !== undefined ? parsedPct : null,
-        commissionAmount: nextCommAmount,
-        commissionStatus:
-          parsedQuote !== undefined || nextCommAmount !== null || cleanPayments.length > 0
-            ? effectiveCommStatus
-            : null,
-        commissionBillingType,
-        commissionPaymentMethod,
-        commissionTermsSnapshotJson: nextSnapshotJson || null,
-        commissionOverrideReason: commissionOverrideReason.trim() || null,
-        auditLogJson: nextAuditJson || null,
-        quoteAddonsJson: nextAddonsRaw || null,
-        commissionPaymentsJson: nextPaymentsRaw || null,
-        collabPaymentsJson: nextCollabPaymentsRaw || null,
-        incidentsJson: nextIncidentsRaw || null,
-        acquisitionCost: parsedAcquisitionCost !== undefined ? parsedAcquisitionCost : null,
-        commissionPaidDate: commissionPaidDate || null,
-        invoiceNumber: invoiceNumber.trim() || null,
-        nextFollowUpDate: nextFollowUpDate || null,
-        sentCollaborators: nextSentRaw || null,
-        clientAccountId: clientAccountId || null,
-        propertyId: propertyId || null,
-        propertyLabel: (() => {
-          const p = properties.find((item) => item.id === propertyId);
-          return p ? `${p.propertyCode} · ${p.label}` : null;
-        })(),
-        projectRolesJson: currentRolesSerialized || null,
-        ...(currentMilestonesSerialized !== initialMilestonesSerialized
-          ? { milestonesJson: milestones.length > 0 ? currentMilestonesSerialized : null }
-          : {}),
-        publicStatusMirror: {
+      };
+      if (status !== lead.status) patchPayload.status = status;
+      if ((nextClosure || '') !== (lead.closureReason || '')) {
+        patchPayload.closureReason = nextClosure;
+      }
+      if ((collaboratorId || '') !== (lead.collaboratorId || '')) {
+        patchPayload.collaboratorId = collaboratorId || null;
+      }
+      if (collaboratorName.trim() !== (lead.collaboratorName || '').trim()) {
+        patchPayload.collaboratorName = collaboratorName;
+      }
+      if (effectiveAssignedDate !== (lead.assignedDate || '')) {
+        patchPayload.assignedDate = effectiveAssignedDate || null;
+      }
+      if (effectiveAcceptedDate !== (lead.acceptedQuoteDate || '')) {
+        patchPayload.acceptedQuoteDate = effectiveAcceptedDate || null;
+      }
+      if ((parsedQuote ?? null) !== (lead.quoteAmount ?? null)) {
+        patchPayload.quoteAmount = parsedQuote !== undefined ? parsedQuote : null;
+      }
+      if (nextVersionsRaw !== initialVersionsSerialized) {
+        patchPayload.quoteVersionsJson = nextVersionsRaw || null;
+      }
+      if (commissionMode !== (lead.commissionMode || 'hibrida')) {
+        patchPayload.commissionMode = commissionMode;
+      }
+      if (commissionTierLabel.trim() !== (lead.commissionTierLabel || '').trim()) {
+        patchPayload.commissionTierLabel = commissionTierLabel.trim() || null;
+      }
+      if ((parsedFixedAmount ?? null) !== (lead.commissionFixedAmount ?? null)) {
+        patchPayload.commissionFixedAmount =
+          parsedFixedAmount !== undefined ? parsedFixedAmount : null;
+      }
+      if ((parsedPct ?? null) !== (lead.commissionPercent ?? null)) {
+        patchPayload.commissionPercent = parsedPct !== undefined ? parsedPct : null;
+      }
+      if ((nextCommAmount ?? null) !== (lead.commissionAmount ?? null)) {
+        patchPayload.commissionAmount = nextCommAmount;
+      }
+      if ((nextCommStatusValue || '') !== (lead.commissionStatus || '')) {
+        patchPayload.commissionStatus = nextCommStatusValue;
+      }
+      if (commissionBillingType !== (lead.commissionBillingType || 'facturable')) {
+        patchPayload.commissionBillingType = commissionBillingType;
+      }
+      if (commissionPaymentMethod !== (lead.commissionPaymentMethod || 'transferencia')) {
+        patchPayload.commissionPaymentMethod = commissionPaymentMethod;
+      }
+      if ((nextSnapshotJson || '') !== (lead.commissionTermsSnapshotJson || '')) {
+        patchPayload.commissionTermsSnapshotJson = nextSnapshotJson || null;
+      }
+      if (commissionOverrideReason.trim() !== (lead.commissionOverrideReason || '').trim()) {
+        patchPayload.commissionOverrideReason = commissionOverrideReason.trim() || null;
+      }
+      if ((nextAuditJson || '') !== (lead.auditLogJson || '')) {
+        patchPayload.auditLogJson = nextAuditJson || null;
+      }
+      if (nextAddonsRaw !== initialAddonsSerialized) {
+        patchPayload.quoteAddonsJson = nextAddonsRaw || null;
+      }
+      if (nextPaymentsRaw !== initialPaymentsSerialized) {
+        patchPayload.commissionPaymentsJson = nextPaymentsRaw || null;
+      }
+      if (nextCollabPaymentsRaw !== initialCollabPaymentsSerialized) {
+        patchPayload.collabPaymentsJson = nextCollabPaymentsRaw || null;
+      }
+      if (nextIncidentsRaw !== initialIncidentsSerialized) {
+        patchPayload.incidentsJson = nextIncidentsRaw || null;
+      }
+      if ((parsedAcquisitionCost ?? null) !== (lead.acquisitionCost ?? null)) {
+        patchPayload.acquisitionCost =
+          parsedAcquisitionCost !== undefined ? parsedAcquisitionCost : null;
+      }
+      if ((commissionPaidDate || '') !== (lead.commissionPaidDate || '')) {
+        patchPayload.commissionPaidDate = commissionPaidDate || null;
+      }
+      if (invoiceNumber.trim() !== (lead.invoiceNumber || '').trim()) {
+        patchPayload.invoiceNumber = invoiceNumber.trim() || null;
+      }
+      if ((nextFollowUpDate || '') !== (lead.nextFollowUpDate || '')) {
+        patchPayload.nextFollowUpDate = nextFollowUpDate || null;
+      }
+      if (nextSentRaw !== initialSentSerialized) {
+        patchPayload.sentCollaborators = nextSentRaw || null;
+      }
+      if ((clientAccountId || '') !== (lead.clientAccountId || '')) {
+        patchPayload.clientAccountId = clientAccountId || null;
+      }
+      if ((propertyId || '') !== (lead.propertyId || '')) {
+        patchPayload.propertyId = propertyId || null;
+      }
+      if (nextPropertyLabel !== (lead.propertyLabel || '')) {
+        patchPayload.propertyLabel = nextPropertyLabel || null;
+      }
+      if (currentRolesSerialized !== initialRolesSerialized) {
+        patchPayload.projectRolesJson = currentRolesSerialized || null;
+      }
+      if (currentMilestonesSerialized !== initialMilestonesSerialized) {
+        patchPayload.milestonesJson =
+          milestones.length > 0 ? currentMilestonesSerialized : null;
+      }
+      if (notes !== (lead.notes || '')) {
+        patchPayload.notes = notes;
+      }
+      if (serviceType !== lead.serviceType) {
+        patchPayload.serviceType = serviceType;
+      }
+      if (cleanLocation !== lead.location) {
+        patchPayload.location = cleanLocation;
+      }
+      if ((parsedSurface ?? null) !== (lead.surfaceM2 ?? null)) {
+        patchPayload.surfaceM2 = parsedSurface;
+      }
+      if (timeline !== lead.timeline) {
+        patchPayload.timeline = timeline;
+      }
+      if (budget !== lead.budget) {
+        patchPayload.budget = budget;
+      }
+      if (cleanDescription !== lead.description) {
+        patchPayload.description = cleanDescription;
+      }
+      if (cleanName !== lead.name) {
+        patchPayload.name = cleanName;
+      }
+      if (cleanPhone !== lead.phone) {
+        patchPayload.phone = cleanPhone;
+      }
+      if (cleanEmail !== lead.email) {
+        patchPayload.email = cleanEmail;
+      }
+      const shouldSyncPublicMirror =
+        status !== lead.status ||
+        serviceType !== lead.serviceType ||
+        currentMilestonesSerialized !== initialMilestonesSerialized ||
+        nextAddonsRaw !== initialAddonsSerialized ||
+        publicNoteDraft.trim().length > 0;
+      if (shouldSyncPublicMirror) {
+        patchPayload.publicStatusMirror = {
           progressPercent: computeMilestoneProgress(milestones),
           approvedAddonsCount: quoteAddons.filter((a) => isQuoteAddonApproved(a)).length,
           pendingAddonsCount: quoteAddons.filter((a) => a.status === 'solicitada').length,
           ...(publicNoteDraft.trim() ? { publicNote: publicNoteDraft.trim() } : {}),
           milestonesJson: serializePublicMilestones(milestones),
-        },
-        notes,
-        serviceType,
-        location: cleanLocation,
-        surfaceM2: parsedSurface,
-        timeline,
-        budget,
-        description: cleanDescription,
-        name: cleanName,
-        phone: cleanPhone,
-        email: cleanEmail,
-      });
+        };
+      }
+
+      await updateAdminLead(lead.id, patchPayload);
 
       const linkedPropObj = properties.find((item) => item.id === propertyId);
       const updated: LeadRecord = {

@@ -1772,8 +1772,8 @@ var SITE_BASE_URL = "https://www.reformatec.com";
 var DEFAULT_OG_IMAGE = `${SITE_BASE_URL}/assets/og-reformatec.jpg`;
 var ROUTE_SEO_MAP = {
   "/": {
-    title: "Reformatec | Reformas en Madrid, Alicante y toda Espa\xF1a",
-    description: "En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, ba\xF1os y locales en Madrid, Alicante y toda Espa\xF1a.",
+    title: "Reformatec | Reformas en Madrid, Alicante, Valencia, M\xE1laga y toda Espa\xF1a",
+    description: "En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, ba\xF1os y locales en Madrid, Alicante, Valencia, M\xE1laga y toda Espa\xF1a.",
     canonicalPath: "/"
   },
   "/servicios": {
@@ -1787,8 +1787,8 @@ var ROUTE_SEO_MAP = {
     canonicalPath: "/como-funciona"
   },
   "/zonas": {
-    title: "Zonas donde trabajamos | Madrid, Alicante y Espa\xF1a | Reformatec",
-    description: "Actividad principal en la Comunidad de Madrid y Alicante, atendiendo tambi\xE9n proyectos de reforma en el resto de Espa\xF1a seg\xFAn disponibilidad.",
+    title: "Zonas donde trabajamos | Madrid, Alicante, Valencia, M\xE1laga y Espa\xF1a | Reformatec",
+    description: "Actividad principal en Madrid, Alicante, Valencia y M\xE1laga (Marbella y Mijas), atendiendo tambi\xE9n proyectos de reforma en el resto de Espa\xF1a.",
     canonicalPath: "/zonas"
   },
   "/calculadora": {
@@ -1845,7 +1845,7 @@ var ROUTE_SEO_MAP = {
   },
   "/colaboradores": {
     title: "Colabora con Reformatec | Empresas de reformas y gremios",
-    description: "\xBFTienes empresa de reformas o eres aut\xF3nomo? Recibe oportunidades cualificadas en Madrid, Alicante y toda Espa\xF1a sin cuotas fijas.",
+    description: "\xBFTienes empresa de reformas o eres aut\xF3nomo? Recibe oportunidades cualificadas en Madrid, Alicante, Valencia, M\xE1laga y toda Espa\xF1a sin cuotas fijas.",
     canonicalPath: "/colaboradores"
   },
   "/estado": {
@@ -1985,6 +1985,22 @@ function resolveRouteSeo(rawPath) {
       title: "Panel de gesti\xF3n | Reformatec",
       description: "Acceso privado de administraci\xF3n.",
       canonicalPath: "/admin",
+      robots: "noindex, nofollow"
+    };
+  }
+  if (path4 === "/aprobar") {
+    return {
+      title: "Revisi\xF3n y firma de documento | Reformatec",
+      description: "Enlace privado de revisi\xF3n y firma.",
+      canonicalPath: "/aprobar",
+      robots: "noindex, nofollow"
+    };
+  }
+  if (path4 === "/portal") {
+    return {
+      title: "Portal de colaboradores | Reformatec",
+      description: "Acceso privado para empresas colaboradoras.",
+      canonicalPath: "/portal",
       robots: "noindex, nofollow"
     };
   }
