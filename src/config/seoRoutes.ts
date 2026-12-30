@@ -11,9 +11,9 @@ export interface RouteSeoMeta {
 
 export const ROUTE_SEO_MAP: Record<string, RouteSeoMeta> = {
   '/': {
-    title: 'Reformatec | Reformas en Madrid, Alicante y toda España',
+    title: 'Reformatec | Reformas en Madrid, Alicante, Valencia, Málaga y toda España',
     description:
-      'En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, baños y locales en Madrid, Alicante y toda España.',
+      'En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, baños y locales en Madrid, Alicante, Valencia, Málaga y toda España.',
     canonicalPath: '/',
   },
   '/servicios': {
@@ -29,9 +29,9 @@ export const ROUTE_SEO_MAP: Record<string, RouteSeoMeta> = {
     canonicalPath: '/como-funciona',
   },
   '/zonas': {
-    title: 'Zonas donde trabajamos | Madrid, Alicante y España | Reformatec',
+    title: 'Zonas donde trabajamos | Madrid, Alicante, Valencia, Málaga y España | Reformatec',
     description:
-      'Actividad principal en la Comunidad de Madrid y Alicante, atendiendo también proyectos de reforma en el resto de España según disponibilidad.',
+      'Actividad principal en Madrid, Alicante, Valencia y Málaga (Marbella y Mijas), atendiendo también proyectos de reforma en el resto de España.',
     canonicalPath: '/zonas',
   },
   '/calculadora': {
@@ -98,7 +98,7 @@ export const ROUTE_SEO_MAP: Record<string, RouteSeoMeta> = {
   '/colaboradores': {
     title: 'Colabora con Reformatec | Empresas de reformas y gremios',
     description:
-      '¿Tienes empresa de reformas o eres autónomo? Recibe oportunidades cualificadas en Madrid, Alicante y toda España sin cuotas fijas.',
+      '¿Tienes empresa de reformas o eres autónomo? Recibe oportunidades cualificadas en Madrid, Alicante, Valencia, Málaga y toda España sin cuotas fijas.',
     canonicalPath: '/colaboradores',
   },
   '/estado': {
@@ -250,6 +250,51 @@ export const ROUTE_SEO_MAP: Record<string, RouteSeoMeta> = {
 
 export const PUBLIC_PRERENDER_ROUTES = Object.keys(ROUTE_SEO_MAP).filter((p) => p !== '/');
 
+export function getIndexableSitemapRoutes(): string[] {
+  return Object.entries(ROUTE_SEO_MAP)
+    .filter(([, meta]) => !(meta.robots || '').toLowerCase().includes('noindex'))
+    .map(([routePath]) => routePath);
+}
+
+function getRouteSitemapMeta(routePath: string): { changefreq: string; priority: string } {
+  if (routePath === '/') return { changefreq: 'weekly', priority: '1.0' };
+  if (
+    routePath === '/servicios' ||
+    routePath === '/zonas' ||
+    routePath === '/contacto' ||
+    routePath === '/reformas-madrid' ||
+    routePath === '/reformas-alicante' ||
+    routePath === '/reformas-malaga' ||
+    routePath === '/reformas-integrales'
+  ) {
+    return { changefreq: 'monthly', priority: '0.9' };
+  }
+  if (routePath === '/aviso-legal' || routePath === '/privacidad' || routePath === '/cookies') {
+    return { changefreq: 'yearly', priority: '0.3' };
+  }
+  if (routePath.startsWith('/guias/') || routePath === '/colaboradores') {
+    return { changefreq: 'monthly', priority: '0.7' };
+  }
+  return { changefreq: 'monthly', priority: '0.8' };
+}
+
+export function buildSitemapXml(lastmod = '2026-12-30'): string {
+  const routes = getIndexableSitemapRoutes();
+  const lines = routes.map((routePath) => {
+    const { changefreq, priority } = getRouteSitemapMeta(routePath);
+    const loc = `${SITE_BASE_URL}${routePath}`;
+    return [
+      '  <url>',
+      `    <loc>${loc}</loc>`,
+      `    <lastmod>${lastmod}</lastmod>`,
+      `    <changefreq>${changefreq}</changefreq>`,
+      `    <priority>${priority}</priority>`,
+      '  </url>',
+    ].join('\n');
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${lines.join('\n')}\n</urlset>\n`;
+}
+
 function normalizeRoutePath(rawPath: string): string {
   const clean = rawPath.split('?')[0].split('#')[0] || '/';
   if (clean.length > 1 && clean.endsWith('/')) {
@@ -265,6 +310,22 @@ export function resolveRouteSeo(rawPath: string): RouteSeoMeta | null {
       title: 'Panel de gestión | Reformatec',
       description: 'Acceso privado de administración.',
       canonicalPath: '/admin',
+      robots: 'noindex, nofollow',
+    };
+  }
+  if (path === '/aprobar') {
+    return {
+      title: 'Revisión y firma de documento | Reformatec',
+      description: 'Enlace privado de revisión y firma.',
+      canonicalPath: '/aprobar',
+      robots: 'noindex, nofollow',
+    };
+  }
+  if (path === '/portal') {
+    return {
+      title: 'Portal de colaboradores | Reformatec',
+      description: 'Acceso privado para empresas colaboradoras.',
+      canonicalPath: '/portal',
       robots: 'noindex, nofollow',
     };
   }

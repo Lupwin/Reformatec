@@ -29,3 +29,27 @@
 - **Immortal Field Override**: Trying to modify `createdAt`, `referenceId`, or `email` during an admin update.
 - **Public Counter Enumeration**: Attempting `list /counters` without admin privileges.
 - **Timestamp Forgery**: Providing a client date string or past timestamp instead of `serverTimestamp()` (`request.time`).
+
+## 4. Extended Hardening Invariants (SIF/VeriFactu, RBAC & Portal)
+1. **Atomic Invoice Sequences (`/invoiceCounters/{series}_{year}`)**:
+   - Separate series (`ordinaria`, `rectificativa`) resetting per year.
+   - `create` requires `lastNumber == 1`; `update` requires `lastNumber == existing().lastNumber + 1` with immutable `year` and `series`.
+   - `delete` is unconditionally denied.
+2. **Immutable Issued Invoices (`/invoices/{invoiceId}`)**:
+   - `create` accepts only `status` in `['borrador', 'emitida']`.
+   - `borrador` drafts have no sequential number, may be edited or deleted by `canManageBilling()`.
+   - Once issued (`emitida`, `cobrada`, `rectificada`, `anulada`), fiscal fields (`invoiceNumber`, `series`, `issueDate`, `operationDate`, `itemsJson`, `baseAmount`, `vatRate`, `vatAmount`, `irpfRate`, `irpfAmount`, `totalAmount`, `chainIndex`, `previousHash`, `hash`, `sifVersion`, snapshots) are strictly immutable, status cannot revert from `anulada`/`rectificada` to `emitida`/`cobrada`, and `delete` is denied.
+   - Corrections must be issued as linked `rectificativa` invoices (`total` or `parcial`).
+3. **Private Settings Isolation (`/adminSettings/commissions` & `/adminSettings/operations`)**:
+   - Commission tiers and launch rates live in `/adminSettings/commissions` (admin-only read, `canManageConfig()` write), never in public `siteConfig/public`.
+   - `canEditOps()` may update only `waTemplatesJson` and `updatedAt` in `/adminSettings/operations`.
+4. **Verified Audit Log Integrity (`/auditLogs/{logId}`)**:
+   - Append-only (`update`/`delete` denied).
+   - `actorEmail` must match `request.auth.token.email` (case-insensitive) and `actorRole` must match the caller's active role (`superadmin` for bootstrapped admin).
+   - Supports `entityType` values including `'rgpd'` and `'backup'`.
+5. **Role Separation (`leads`)**:
+   - `lectura` has read-only access across admin collections.
+   - `facturacion` can update only billing fields on `/leads` (`commissionStatus`, `commissionPaidDate`, `invoiceNumber`, `commissionBillingType`, `commissionPaymentsJson`, `commissionPaymentMethod`, `auditLogJson`, `updatedAt`).
+6. **Public Flows Hardening**:
+   - `/approvalTokens/{tokenId}` enforces server-side expiration (`request.time <= existing().expiresAt`) on unauthenticated approval/rejection updates.
+   - `/portalSubmissions/{submissionId}` requires an active `/collaboratorPortals/{portalKey}` document matching the caller's `collaboratorId` and verified email.

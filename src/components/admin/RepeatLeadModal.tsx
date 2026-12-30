@@ -1,7 +1,11 @@
-import { Loader2, Plus, X } from 'lucide-react';
+import { Home, Info, Loader2, Plus, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { BUDGET_OPTIONS, SERVICE_OPTIONS, TIMELINE_OPTIONS } from '../../config/site';
-import { createLeadWithSequentialRef } from '../../services/leadsStore';
+import { createLeadWithSequentialRef, updateAdminLead } from '../../services/leadsStore';
+import {
+  PROPERTY_TYPE_LABELS,
+  type PropertyRecord,
+} from '../../services/propertiesStore';
 
 interface RepeatLeadModalProps {
   initialClient: {
@@ -9,13 +13,25 @@ interface RepeatLeadModalProps {
     phone: string;
     email: string;
     location: string;
+    clientAccountId?: string;
+    propertyId?: string;
+    propertyLabel?: string;
   };
+  properties?: PropertyRecord[];
+  previousCollaborators?: string[];
   onCreated: (referenceId: string) => void;
   onClose: () => void;
 }
 
-export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLeadModalProps) {
+export function RepeatLeadModal({
+  initialClient,
+  properties = [],
+  previousCollaborators = [],
+  onCreated,
+  onClose,
+}: RepeatLeadModalProps) {
   const [serviceType, setServiceType] = useState<string>(SERVICE_OPTIONS[0]);
+  const [selectedPropertyId, setSelectedPropertyId] = useState(initialClient.propertyId || '');
   const [location, setLocation] = useState(initialClient.location);
   const [surfaceM2, setSurfaceM2] = useState('');
   const [timeline, setTimeline] = useState<string>(TIMELINE_OPTIONS[1]);
@@ -31,6 +47,15 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const handlePropertyChange = (propId: string) => {
+    setSelectedPropertyId(propId);
+    const prop = properties.find((p) => p.id === propId);
+    if (prop) {
+      setLocation(prop.city);
+      if (typeof prop.surfaceM2 === 'number') setSurfaceM2(String(prop.surfaceM2));
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -54,6 +79,7 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
       return;
     }
 
+    const chosenProp = properties.find((p) => p.id === selectedPropertyId);
     setSubmitting(true);
     try {
       const created = await createLeadWithSequentialRef({
@@ -69,6 +95,21 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
         privacyAccepted: true,
         source: 'Cliente recurrente (panel)',
       });
+      if (initialClient.clientAccountId || chosenProp || initialClient.propertyLabel) {
+        await updateAdminLead(created.leadId, {
+          ...(initialClient.clientAccountId
+            ? { clientAccountId: initialClient.clientAccountId }
+            : {}),
+          ...(chosenProp
+            ? {
+                propertyId: chosenProp.id,
+                propertyLabel: `${chosenProp.propertyCode} · ${chosenProp.label}`,
+              }
+            : initialClient.propertyLabel
+              ? { propertyLabel: initialClient.propertyLabel }
+              : {}),
+        });
+      }
       onCreated(created.referenceId);
     } catch {
       setError('No se pudo crear la nueva solicitud.');
@@ -95,7 +136,7 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#14263D]/10 px-6 py-4">
           <div>
-            <h2 className="text-lg font-bold text-[#14263D]">Nueva reforma para cliente</h2>
+            <h2 className="text-lg font-bold text-[#14263D]">Nueva reforma independiente</h2>
             <p className="mt-0.5 text-xs text-[#5a6470]">
               {initialClient.name} · {initialClient.phone} · {initialClient.email}
             </p>
@@ -111,6 +152,27 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto px-6 py-5 sm:grid-cols-2">
+          {properties.length > 0 && (
+            <div className="sm:col-span-2">
+              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#14263D]">
+                <Home className="h-3.5 w-3.5 text-[#005AA7]" />
+                Inmueble asociado (opcional)
+              </label>
+              <select
+                value={selectedPropertyId}
+                onChange={(e) => handlePropertyChange(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">— Sin inmueble específico o crear después —</option>
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.propertyCode} · {p.label} ({PROPERTY_TYPE_LABELS[p.propertyType]}, {p.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-[#14263D]">Tipo de reforma</label>
             <select value={serviceType} onChange={(e) => setServiceType(e.target.value)} className={inputClass}>
@@ -153,6 +215,21 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
               className={`${inputClass} resize-y`}
             />
           </div>
+
+          {previousCollaborators.length > 0 && (
+            <div className="sm:col-span-2 border border-[#C69A57]/40 bg-[#faf7f1] p-3 text-[11px] text-[#5a4218]">
+              <p className="flex items-center gap-1.5 font-bold text-[#8a6328]">
+                <Info className="h-3.5 w-3.5 shrink-0" />
+                Colaboradores anteriores: {previousCollaborators.join(', ')}
+              </p>
+              <p className="mt-1">
+                Este encargo genera una nueva referencia independiente con su propio fijo y
+                porcentaje variable. Si decides volver a contar con un colaborador previo, deberá
+                confirmar disponibilidad, aceptación y condiciones propias para este proyecto.
+              </p>
+            </div>
+          )}
+
           {error && (
             <p className="sm:col-span-2 text-xs font-medium text-[#9b1c1c]">{error}</p>
           )}
@@ -172,7 +249,7 @@ export function RepeatLeadModal({ initialClient, onCreated, onClose }: RepeatLea
             className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-60"
           >
             {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            Crear solicitud
+            Crear proyecto
           </button>
         </div>
       </form>

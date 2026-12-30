@@ -1,7 +1,9 @@
-import { getEmailConfigStatus } from '../server/leadService.js';
+import { verifyFirebaseAdminCaller } from '../server/adminEmailService.js';
+import { getEmailConfigStatus, getPublicConfigStatus } from '../server/leadService.js';
 
 interface VercelRequestLike {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface VercelResponseLike {
@@ -10,12 +12,25 @@ interface VercelResponseLike {
 }
 
 /**
- * Diagnóstico público sin secretos para comprobar en Vercel si las variables
- * de correo (GMAIL_APP_PASSWORD / RESEND_API_KEY / SMTP_*) están configuradas.
+ * Comprobación pública de disponibilidad de correo.
+ * Los diagnósticos detallados solo se devuelven a sesiones admin verificadas.
  */
-export default function handler(req: VercelRequestLike, res: VercelResponseLike) {
+export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
   if (req.method !== 'GET') {
     res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  const rawAuth = req.headers?.authorization;
+  const authHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+  if (!authHeader) {
+    res.status(200).json(getPublicConfigStatus());
+    return;
+  }
+
+  const authCheck = await verifyFirebaseAdminCaller(authHeader);
+  if (!authCheck.ok) {
+    res.status(200).json(getPublicConfigStatus());
     return;
   }
 

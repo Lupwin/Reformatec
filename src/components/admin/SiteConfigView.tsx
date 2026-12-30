@@ -10,17 +10,26 @@ import {
   MapPin,
   Palette,
   Plus,
+  Receipt,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { type ServiceZoneItem } from '../../config/site';
 import {
+  COMMISSION_PAYMENT_METHOD_OPTIONS,
+  type CommissionPaymentMethod,
+  type CommissionTierRule,
+  createTierId,
+  DEFAULT_COMMISSION_CONFIG,
+  DEFAULT_COMMISSION_TIERS,
+} from '../../utils/commissions';
+import {
   type BusinessMode,
   buildZoneSlug,
-  type CalculatorRatesMap,
   createServiceZoneId,
   DEFAULT_EDITABLE_SITE_CONFIG,
   type EditableSiteConfig,
@@ -31,22 +40,27 @@ import {
   sanitizeServiceZoneSlug,
   saveAdminSiteConfig,
 } from '../../services/siteConfigStore';
+import {
+  fetchPrivateCommissionConfig,
+  savePrivateCommissionConfig,
+} from '../../services/adminSettingsStore';
 import { useSiteConfig } from '../SiteConfigProvider';
 import { AdminDataTools } from './AdminDataTools';
-
-const RATE_ROWS: { key: keyof CalculatorRatesMap; label: string }[] = [
-  { key: 'integral', label: 'Reforma integral' },
-  { key: 'cocina', label: 'Cocina' },
-  { key: 'bano', label: 'Baño' },
-  { key: 'local', label: 'Local / oficina' },
-];
+import { CalculatorPricingEditor } from './CalculatorPricingEditor';
+import { getCalculatorConfigSizeInfo } from '../../utils/calculatorConfig';
 
 export function SiteConfigView({
+  actorEmail,
+  actorRole,
   onNotify,
   onDataPurged,
+  onOpenWhiteLabelWizard,
 }: {
+  actorEmail?: string;
+  actorRole?: string;
   onNotify?: (msg: string) => void;
   onDataPurged?: () => void;
+  onOpenWhiteLabelWizard?: () => void;
 }) {
   const { config, setConfigLocal, refreshConfig } = useSiteConfig();
   const [draft, setDraft] = useState<EditableSiteConfig>(config);
@@ -63,6 +77,17 @@ export function SiteConfigView({
   useEffect(() => {
     setDraft(config);
   }, [config]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPrivateCommissionConfig(config.commissionConfig).then((privateCfg) => {
+      if (!active) return;
+      setDraft((prev) => ({ ...prev, commissionConfig: privateCfg }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [config.commissionConfig]);
 
   const handleAddZone = () => {
     const cleanName = newZoneName.trim().slice(0, 80);
@@ -129,40 +154,100 @@ export function SiteConfigView({
     setFeedback(null);
   };
 
-  const updateRate = (
-    category: keyof CalculatorRatesMap,
-    field: 'minM2' | 'maxM2' | 'baseMin' | 'baseMax',
-    raw: string,
-  ) => {
-    const num = Math.max(0, Math.round(Number(raw) || 0));
+  const updateCommissionTier = (id: string, patch: Partial<CommissionTierRule>) => {
     setDraft((prev) => ({
       ...prev,
-      calculatorRates: {
-        ...prev.calculatorRates,
-        [category]: {
-          ...prev.calculatorRates[category],
-          [field]: num,
-        },
+      commissionConfig: {
+        ...prev.commissionConfig,
+        tiers: prev.commissionConfig.tiers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
       },
     }));
     setFeedback(null);
   };
 
+  const handleAddCommissionTier = () => {
+    const tiers = draft.commissionConfig.tiers;
+    const last = tiers[tiers.length - 1];
+    const nextMin = last && last.maxAmount !== null ? last.maxAmount + 1 : 0;
+    const newTier: CommissionTierRule = {
+      id: createTierId(),
+      label: `Tramo ${tiers.length + 1}`,
+      minAmount: nextMin,
+      maxAmount: null,
+      fixedFee: 125,
+      variablePercent: 5,
+      negotiated: false,
+    };
+    setDraft((prev) => ({
+      ...prev,
+      commissionConfig: {
+        ...prev.commissionConfig,
+        tiers: [...prev.commissionConfig.tiers, newTier],
+      },
+    }));
+    setFeedback(null);
+  };
+
+  const handleRemoveCommissionTier = (id: string) => {
+    setDraft((prev) => {
+      if (prev.commissionConfig.tiers.length <= 1) return prev;
+      return {
+        ...prev,
+        commissionConfig: {
+          ...prev.commissionConfig,
+          tiers: prev.commissionConfig.tiers.filter((t) => t.id !== id),
+        },
+      };
+    });
+    setFeedback(null);
+  };
+
+  const handleToggleAllowedPaymentMethod = (method: CommissionPaymentMethod) => {
+    setDraft((prev) => {
+      const current = prev.commissionConfig.allowedPaymentMethods;
+      const exists = current.includes(method);
+      const next = exists ? current.filter((m) => m !== method) : [...current, method];
+      return {
+        ...prev,
+        commissionConfig: {
+          ...prev.commissionConfig,
+          allowedPaymentMethods: next.length > 0 ? next : ['transferencia'],
+        },
+      };
+    });
+    setFeedback(null);
+  };
+
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    const sizeInfo = getCalculatorConfigSizeInfo(draft.calculatorConfig);
+    if (sizeInfo.isOverLimit) {
+      setFeedback({
+        type: 'err',
+        text: `La configuración de la calculadora (${sizeInfo.length}/${sizeInfo.max} car.) supera el límite permitido. Reduce ciudades, extras o descripciones antes de guardar.`,
+      });
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
-      await saveAdminSiteConfig(draft);
+      await Promise.all([
+        saveAdminSiteConfig(draft),
+        savePrivateCommissionConfig(draft.commissionConfig),
+      ]);
       setConfigLocal(draft);
       await refreshConfig();
       const msg = 'Configuración de la web guardada y publicada.';
       setFeedback({ type: 'ok', text: msg });
       onNotify?.(msg);
-    } catch {
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` ${err.message}` : '';
       setFeedback({
         type: 'err',
-        text: 'No se pudo guardar la configuración. Revisa colores hex (#RRGGBB) y URLs (https:// o /ruta).',
+        text:
+          detail.includes('límite seguro')
+            ? detail.trim()
+            : 'No se pudo guardar la configuración. Revisa colores hex (#RRGGBB) y URLs (https:// o /ruta).',
       });
     } finally {
       setSaving(false);
@@ -196,6 +281,12 @@ export function SiteConfigView({
             : parsed.calculatorRates
               ? JSON.stringify(parsed.calculatorRates)
               : undefined,
+        calculatorConfigJson:
+          typeof parsed.calculatorConfigJson === 'string'
+            ? parsed.calculatorConfigJson
+            : parsed.calculatorConfig
+              ? JSON.stringify(parsed.calculatorConfig)
+              : undefined,
         serviceZonesJson:
           typeof parsed.serviceZonesJson === 'string'
             ? parsed.serviceZonesJson
@@ -207,6 +298,12 @@ export function SiteConfigView({
             ? parsed.trackingConfigJson
             : parsed.tracking
               ? JSON.stringify(parsed.tracking)
+              : undefined,
+        commissionConfigJson:
+          typeof parsed.commissionConfigJson === 'string'
+            ? parsed.commissionConfigJson
+            : parsed.commissionConfig
+              ? JSON.stringify(parsed.commissionConfig)
               : undefined,
       };
       const merged = mergeSiteConfig(normalized);
@@ -259,6 +356,16 @@ export function SiteConfigView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenWhiteLabelWizard && (
+            <button
+              type="button"
+              onClick={onOpenWhiteLabelWizard}
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-[#C69A57]/60 bg-[#faf7f1] px-3 py-2 text-xs font-semibold text-[#8a6328] hover:bg-[#f2e8d4]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Asistente marca blanca (5 pasos)
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportJson}
@@ -445,7 +552,7 @@ export function SiteConfigView({
                 <em className="text-[#14263D]">
                   {/^reformas\s+en\s+/i.test(draft.serviceArea.trim())
                     ? draft.serviceArea.trim()
-                    : `Reformas en ${draft.serviceArea.trim() || 'Madrid, Alicante y toda España'}`}
+                    : `Reformas en ${draft.serviceArea.trim() || 'Madrid, Alicante, Málaga y otras provincias'}`}
                 </em>
               </p>
             </div>
@@ -735,50 +842,99 @@ export function SiteConfigView({
                 className={inputClass}
               />
             </div>
+            <div className="sm:col-span-2 mt-1 border-t border-[#14263D]/10 pt-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#5a6470]">
+                Datos adicionales para generación automática de contratos
+              </p>
+              <p className="mt-0.5 text-[10px] text-[#5a6470]">
+                Estos campos se autorrellenan en los contratos marco y acuerdos por proyecto. No
+                dupliques tus datos manualmente en cada plantilla.
+              </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                Representante legal
+              </label>
+              <input
+                type="text"
+                value={draft.legalRepName}
+                onChange={(e) => updateField('legalRepName', e.target.value)}
+                placeholder="Nombre completo del firmante"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                Cargo del representante
+              </label>
+              <input
+                type="text"
+                value={draft.legalRepRole}
+                onChange={(e) => updateField('legalRepRole', e.target.value)}
+                placeholder="Ej. Administrador único / Titular"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                DNI/NIE representante (opcional)
+              </label>
+              <input
+                type="text"
+                value={draft.legalRepId}
+                onChange={(e) => updateField('legalRepId', e.target.value)}
+                placeholder="Solo si es necesario en contrato"
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                Email facturación / notificaciones
+              </label>
+              <input
+                type="email"
+                value={draft.legalBillingEmail}
+                onChange={(e) => updateField('legalBillingEmail', e.target.value)}
+                placeholder="administracion@tu-dominio.es"
+                className={inputClass}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                Dirección fiscal contractual (si difiere del domicilio anterior)
+              </label>
+              <input
+                type="text"
+                value={draft.legalFiscalAddress}
+                onChange={(e) => updateField('legalFiscalAddress', e.target.value)}
+                placeholder="Calle, número, CP, municipio"
+                className={inputClass}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                Datos registrales (si es sociedad)
+              </label>
+              <input
+                type="text"
+                value={draft.legalRegistryData}
+                onChange={(e) => updateField('legalRegistryData', e.target.value)}
+                placeholder="Ej. Registro Mercantil de Madrid, Tomo..., Folio..., Hoja..."
+                className={inputClass}
+              />
+            </div>
           </div>
         </section>
 
-        {/* Calculator rates */}
-        <section className={sectionClass}>
-          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
-            7. Tarifas de la calculadora (€/m² y mínimos)
-          </h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#14263D]/12 text-[10px] font-semibold uppercase text-[#5a6470]">
-                <tr>
-                  <th className="py-2 pr-2">Tipo</th>
-                  <th className="px-1 py-2">Mín €/m²</th>
-                  <th className="px-1 py-2">Máx €/m²</th>
-                  <th className="px-1 py-2">Base mín €</th>
-                  <th className="pl-1 py-2">Base máx €</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#14263D]/10">
-                {RATE_ROWS.map((row) => {
-                  const vals = draft.calculatorRates[row.key];
-                  return (
-                    <tr key={row.key}>
-                      <td className="py-2 pr-2 font-semibold text-[#14263D]">{row.label}</td>
-                      {(['minM2', 'maxM2', 'baseMin', 'baseMax'] as const).map((field) => (
-                        <td key={field} className="px-1 py-2">
-                          <input
-                            type="number"
-                            min={0}
-                            step={field.startsWith('base') ? 100 : 10}
-                            value={vals[field]}
-                            onChange={(e) => updateRate(row.key, field, e.target.value)}
-                            className="w-20 border border-[#14263D]/20 bg-white px-2 py-1 text-xs tabular-nums focus:border-[#005AA7] focus:outline-none"
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {/* Calculator rates & editable parameters */}
+        <CalculatorPricingEditor
+          rates={draft.calculatorRates}
+          advanced={draft.calculatorConfig}
+          onChangeRates={(next) => updateField('calculatorRates', next)}
+          onChangeAdvanced={(next) => updateField('calculatorConfig', next)}
+          inputClass={inputClass}
+          sectionClass={sectionClass}
+        />
       </div>
 
       {/* Editable service zones */}
@@ -1053,6 +1209,242 @@ export function SiteConfigView({
         </p>
       </section>
 
+      {/* Hybrid commission tiers & billing compliance */}
+      <section className={sectionClass}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-[#a67c3c]" />
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#5a6470]">
+                10. Política económica y tabla de tramos (comisión híbrida)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-[#5a6470]">
+                Define los tramos por presupuesto aceptado sin IVA (fijo único en el 1er cobro del
+                colaborador + % variable sobre cada cobro real). Cambiar estos valores{' '}
+                <strong>no altera proyectos pasados</strong>, ya que cada solicitud guarda una copia
+                congelada de sus condiciones.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  commissionConfig: {
+                    ...prev.commissionConfig,
+                    tiers: DEFAULT_COMMISSION_TIERS.map((t) => ({ ...t })),
+                  },
+                }))
+              }
+              className="cursor-pointer border border-[#14263D]/20 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#14263D] hover:bg-[#F5F6F7]"
+            >
+              Restaurar tramos base
+            </button>
+            <button
+              type="button"
+              onClick={handleAddCommissionTier}
+              className="inline-flex cursor-pointer items-center gap-1 bg-[#14263D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1e3756]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Añadir tramo
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-[#14263D]/12">
+          <table className="w-full min-w-[680px] text-left text-xs">
+            <thead className="bg-[#F5F6F7] text-[10px] font-bold uppercase tracking-wide text-[#5a6470]">
+              <tr>
+                <th className="px-3 py-2">Nombre del tramo</th>
+                <th className="px-3 py-2">Desde (€ sin IVA)</th>
+                <th className="px-3 py-2">Hasta (€ · vacío = sin límite)</th>
+                <th className="px-3 py-2">Fijo (€)</th>
+                <th className="px-3 py-2">Variable (%)</th>
+                <th className="px-3 py-2">Negociado</th>
+                <th className="px-3 py-2 text-right">Quitar</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#14263D]/10">
+              {draft.commissionConfig.tiers.map((tier) => (
+                <tr key={tier.id} className="bg-white">
+                  <td className="px-2 py-2">
+                    <input
+                      type="text"
+                      value={tier.label}
+                      onChange={(e) => updateCommissionTier(tier.id, { label: e.target.value })}
+                      className={inputClass}
+                      maxLength={80}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={tier.minAmount}
+                      onChange={(e) =>
+                        updateCommissionTier(tier.id, {
+                          minAmount: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={tier.maxAmount === null ? '' : tier.maxAmount}
+                      placeholder="Sin límite"
+                      onChange={(e) =>
+                        updateCommissionTier(tier.id, {
+                          maxAmount:
+                            e.target.value.trim() === ''
+                              ? null
+                              : Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={tier.fixedFee}
+                      onChange={(e) =>
+                        updateCommissionTier(tier.id, {
+                          fixedFee: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      value={tier.variablePercent}
+                      onChange={(e) =>
+                        updateCommissionTier(tier.id, {
+                          variablePercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-center">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(tier.negotiated)}
+                      onChange={(e) =>
+                        updateCommissionTier(tier.id, { negotiated: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-[#14263D]"
+                      aria-label={`Marcar ${tier.label} como negociado`}
+                    />
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    <button
+                      type="button"
+                      disabled={draft.commissionConfig.tiers.length <= 1}
+                      onClick={() => handleRemoveCommissionTier(tier.id)}
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-[#9b1c1c]/25 text-[#9b1c1c] hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label={`Eliminar ${tier.label}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 border-t border-[#14263D]/10 pt-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+              IVA habitual de facturación (%)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="0.5"
+              value={draft.commissionConfig.defaultVatRate ?? DEFAULT_COMMISSION_CONFIG.defaultVatRate}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  commissionConfig: {
+                    ...prev.commissionConfig,
+                    defaultVatRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                  },
+                }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+              Alerta de límite en efectivo (€)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="50"
+              value={draft.commissionConfig.cashLimitEur}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  commissionConfig: {
+                    ...prev.commissionConfig,
+                    cashLimitEur: Math.max(0, Number(e.target.value) || 0),
+                  },
+                }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+            <p className="mt-1 text-[10px] text-[#5a6470]">
+              En España el límite general para pagos en efectivo con empresario es 1.000 €.
+            </p>
+          </div>
+          <div className="border border-[#14263D]/12 bg-[#faf7f1] p-3 text-[11px] text-[#5a4218]">
+            <p className="font-bold text-[#14263D]">Facturación obligatoria</p>
+            <p className="mt-0.5 leading-relaxed">
+              Toda comisión comercial de intermediación se emite con factura. El medio de pago
+              (transferencia, tarjeta, Bizum o efectivo &lt; {draft.commissionConfig.cashLimitEur} €)
+              no exime de facturar.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-[#14263D]">Medios de pago admitidos</p>
+          <div className="flex flex-wrap gap-3">
+            {COMMISSION_PAYMENT_METHOD_OPTIONS.filter((m) => m.value !== 'otro').map((opt) => (
+              <label
+                key={opt.value}
+                className="flex cursor-pointer items-center gap-2 border border-[#14263D]/15 bg-[#F5F6F7] px-3 py-1.5 text-xs font-semibold text-[#14263D]"
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.commissionConfig.allowedPaymentMethods.includes(opt.value)}
+                  onChange={() => handleToggleAllowedPaymentMethod(opt.value)}
+                  className="h-3.5 w-3.5 accent-[#14263D]"
+                />
+                {opt.label}
+              </label>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Footer reset & save */}
       <div className="flex flex-wrap items-center justify-between gap-3 border border-[#14263D]/12 bg-white px-5 py-4">
         {!confirmReset ? (
@@ -1099,7 +1491,12 @@ export function SiteConfigView({
       </div>
     </form>
 
-    <AdminDataTools onNotify={onNotify} onDataPurged={onDataPurged} />
+    <AdminDataTools
+      actorEmail={actorEmail}
+      actorRole={actorRole}
+      onNotify={onNotify}
+      onDataPurged={onDataPurged}
+    />
 
     <section className="mt-5 border border-[#14263D]/12 bg-white">
       <button

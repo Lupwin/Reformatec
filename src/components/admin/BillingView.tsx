@@ -1,6 +1,9 @@
 import {
+  AlertTriangle,
   Banknote,
+  Building2,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Download,
   FileText,
@@ -17,20 +20,33 @@ import { useMemo, useRef, useState } from 'react';
 import { type CollaboratorRecord } from '../../services/collaboratorsStore';
 import {
   COMMISSION_BILLING_TYPE_LABELS,
+  COMMISSION_MODE_LABELS,
   COMMISSION_STATUS_LABELS,
   type CommissionBillingType,
   type CommissionPayment,
   type CommissionStatus,
   createClientItemId,
   deriveOverallCommissionStatus,
+  getLeadAccruedCommission,
+  getLeadHybridBreakdown,
   getLeadTotalQuote,
   getTodayMadridIso,
+  INCIDENT_TYPE_LABELS,
   type LeadRecord,
+  parseCollabPayments,
   parseCommissionPayments,
+  parseLeadIncidents,
   parseQuoteAddons,
   serializeCommissionPayments,
+  sumCollabPayments,
+  sumLeadIncidents,
   updateAdminLead,
 } from '../../services/leadsStore';
+import {
+  COMMISSION_PAYMENT_METHOD_LABELS,
+  parseCommissionTermsSnapshot,
+  SNAPSHOT_SOURCE_LABELS,
+} from '../../utils/commissions';
 import { useSiteConfig } from '../SiteConfigProvider';
 import {
   exportBillingToCsv,
@@ -42,9 +58,26 @@ import {
   isLeadWon,
 } from './adminUtils';
 
+import {
+  type ContractRecord,
+  hasValidMarcoContractForCollab,
+} from '../../utils/contractTemplates';
+import { type AdminOperationalSettings } from '../../services/adminSettingsStore';
+import { type InvoiceRecord } from '../../services/invoicesStore';
+import { InvoicesLedgerSection } from './InvoicesLedgerSection';
+
 interface BillingViewProps {
   leads: LeadRecord[];
   collaborators: CollaboratorRecord[];
+  contracts?: ContractRecord[];
+  invoices?: InvoiceRecord[];
+  opsSettings?: AdminOperationalSettings;
+  canManageBilling?: boolean;
+  onNewInvoice?: () => void;
+  onEditDraft?: (inv: InvoiceRecord) => void;
+  onRectifyInvoice?: (inv: InvoiceRecord) => void;
+  onInvoicesChanged?: () => void;
+  onNotify?: (msg: string) => void;
   onOpenLead: (lead: LeadRecord) => void;
   onLeadUpdated: (next: LeadRecord) => void;
 }
@@ -63,6 +96,7 @@ interface BillingEntry {
   base: number;
   status: CommissionStatus;
   billingType: CommissionBillingType;
+  paymentMethod?: CommissionPayment['paymentMethod'];
   invoiceNumber: string;
   paymentId?: string;
   isRemainder?: boolean;
@@ -71,18 +105,30 @@ interface BillingEntry {
   addonsCount: number;
 }
 
-const IVA_RATE = 0.21;
 const IRPF_OPTIONS = [0, 7, 15] as const;
 
 export function BillingView({
   leads,
   collaborators,
+  contracts = [],
+  invoices = [],
+  opsSettings,
+  canManageBilling = false,
+  onNewInvoice,
+  onEditDraft,
+  onRectifyInvoice,
+  onInvoicesChanged,
+  onNotify,
   onOpenLead,
   onLeadUpdated,
 }: BillingViewProps) {
   const { config: siteConfig } = useSiteConfig();
+  const vatRatePercent = siteConfig.commissionConfig?.defaultVatRate ?? 21;
+  const IVA_RATE = vatRatePercent / 100;
+  const cashLimitEur = siteConfig.commissionConfig?.cashLimitEur ?? 1000;
   const currentYear = new Date().getFullYear();
   const detailSectionRef = useRef<HTMLDivElement | null>(null);
+  const [showCollabGrouping, setShowCollabGrouping] = useState(false);
 
   const collabById = useMemo(() => {
     const map = new Map<string, CollaboratorRecord>();
@@ -143,8 +189,9 @@ export function BillingView({
           dateLabel,
           isoDate,
           base: lead.commissionAmount || 0,
-          status: lead.commissionStatus || 'pendiente',
+          status: lead.commissionStatus || 'pendiente_devengo',
           billingType: defaultBillingType,
+          paymentMethod: lead.commissionPaymentMethod,
           invoiceNumber: lead.invoiceNumber || '',
           totalQuote,
           addonsCount,
@@ -169,6 +216,7 @@ export function BillingView({
             base: p.amount,
             status: p.status,
             billingType: p.billingType,
+            paymentMethod: p.paymentMethod ?? lead.commissionPaymentMethod,
             invoiceNumber: p.invoiceNumber || '',
             paymentId: p.id,
             entryLabel: p.note
@@ -204,8 +252,9 @@ export function BillingView({
             dateLabel,
             isoDate,
             base: remainder,
-            status: 'pendiente',
+            status: 'pendiente_devengo',
             billingType: defaultBillingType,
+            paymentMethod: lead.commissionPaymentMethod,
             invoiceNumber: '',
             isRemainder: true,
             entryLabel: 'Resto pendiente de certificar',
@@ -228,6 +277,7 @@ export function BillingView({
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedQuarter, setSelectedQuarter] = useState<'todos' | 1 | 2 | 3 | 4>('todos');
   const [billingFilter, setBillingFilter] = useState<'todos' | CommissionBillingType>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | CommissionStatus>('todos');
   const [irpfPercent, setIrpfPercent] = useState<(typeof IRPF_OPTIONS)[number]>(15);
   const [activeBreakdown, setActiveBreakdown] = useState<BreakdownPanel>(null);
 
@@ -236,6 +286,9 @@ export function BillingView({
   const [draftInvoiceNum, setDraftInvoiceNum] = useState('');
   const [savingInvoice, setSavingInvoice] = useState(false);
   const [markingPaidKey, setMarkingPaidKey] = useState<string | null>(null);
+
+  const isPendingStatus = (s: CommissionStatus) =>
+    s === 'pendiente_devengo' || s === 'devengada' || s === 'pendiente';
 
   const yearItems = useMemo(
     () => billingItems.filter((item) => item.year === selectedYear),
@@ -249,7 +302,7 @@ export function BillingView({
       const issued = facturables.filter(
         (i) => i.status === 'facturada' || i.status === 'cobrada',
       );
-      const pendingInvoice = facturables.filter((i) => i.status === 'pendiente');
+      const pendingInvoice = facturables.filter((i) => isPendingStatus(i.status));
       const cashItems = qItems.filter((i) => i.billingType === 'efectivo');
       const cashTotal = cashItems.reduce((s, i) => s + i.base, 0);
       const base = issued.reduce((s, i) => s + i.base, 0);
@@ -269,7 +322,7 @@ export function BillingView({
         pendingCount: pendingInvoice.length,
       };
     });
-  }, [yearItems, irpfPercent]);
+  }, [yearItems, irpfPercent, IVA_RATE]);
 
   const scopedPeriodItems = useMemo(() => {
     if (selectedQuarter === 'todos') return yearItems;
@@ -277,15 +330,23 @@ export function BillingView({
   }, [yearItems, selectedQuarter]);
 
   const filteredItems = useMemo(() => {
-    if (billingFilter === 'todos') return scopedPeriodItems;
-    return scopedPeriodItems.filter((i) => i.billingType === billingFilter);
-  }, [scopedPeriodItems, billingFilter]);
+    return scopedPeriodItems.filter((i) => {
+      if (billingFilter !== 'todos' && i.billingType !== billingFilter) return false;
+      if (statusFilter !== 'todos' && i.status !== statusFilter) return false;
+      return true;
+    });
+  }, [scopedPeriodItems, billingFilter, statusFilter]);
 
   const pendingToInvoiceItems = useMemo(
     () =>
-      scopedPeriodItems.filter(
-        (i) => i.billingType === 'facturable' && i.status === 'pendiente',
-      ),
+      scopedPeriodItems
+        .filter((i) => i.billingType === 'facturable' && isPendingStatus(i.status))
+        .sort((a, b) => {
+          // Priorizar devengadas primero
+          if (a.status === 'devengada' && b.status !== 'devengada') return -1;
+          if (b.status === 'devengada' && a.status !== 'devengada') return 1;
+          return b.isoDate.localeCompare(a.isoDate);
+        }),
     [scopedPeriodItems],
   );
 
@@ -310,13 +371,15 @@ export function BillingView({
       (i) => i.status === 'facturada' || i.status === 'cobrada',
     );
     const paid = facturables.filter((i) => i.status === 'cobrada');
-    const pending = facturables.filter((i) => i.status === 'pendiente');
+    const pending = facturables.filter((i) => isPendingStatus(i.status));
+    const devengadaPending = facturables.filter((i) => i.status === 'devengada');
     const cashItems = scopedPeriodItems.filter((i) => i.billingType === 'efectivo');
     const cashPaid = cashItems.filter((i) => i.status === 'cobrada');
 
     const baseIssued = issued.reduce((s, i) => s + i.base, 0);
     const basePaid = paid.reduce((s, i) => s + i.base, 0);
     const basePending = pending.reduce((s, i) => s + i.base, 0);
+    const baseDevengadaPending = devengadaPending.reduce((s, i) => s + i.base, 0);
     const cashTotal = cashItems.reduce((s, i) => s + i.base, 0);
     const cashCollected = cashPaid.reduce((s, i) => s + i.base, 0);
     const ivaIssued = baseIssued * IVA_RATE;
@@ -328,6 +391,8 @@ export function BillingView({
       issuedCount: issued.length,
       basePaid,
       basePending,
+      baseDevengadaPending,
+      devengadaPendingCount: devengadaPending.length,
       pendingCount: pending.length,
       cashTotal,
       cashCollected,
@@ -337,7 +402,223 @@ export function BillingView({
       netEstimated,
       invoiceTotal,
     };
-  }, [scopedPeriodItems, irpfPercent]);
+  }, [scopedPeriodItems, irpfPercent, IVA_RATE]);
+
+  const threeMagnitudes = useMemo(() => {
+    const matchesPeriod = (lead: LeadRecord) => {
+      const rawDate =
+        lead.acceptedQuoteDate ||
+        lead.assignedDate ||
+        lead.commissionPaidDate ||
+        lead.updatedAt ||
+        lead.createdAt;
+      const qInfo = getQuarterInfo(rawDate);
+      if (!qInfo) return false;
+      if (qInfo.year !== selectedYear) return false;
+      if (selectedQuarter !== 'todos' && qInfo.quarter !== selectedQuarter) return false;
+      return true;
+    };
+
+    const periodWonLeads = leads.filter((l) => isLeadWon(l) && matchesPeriod(l));
+    const periodLeadsWithCostOrIncidents = leads.filter((l) => matchesPeriod(l));
+
+    let contractedValue = 0;
+    let collabCollected = 0;
+    let generatedCommission = 0;
+    let accruedCommission = 0;
+    let taxableBaseCollected = 0;
+
+    const cashLimitExceededLeads: Array<{
+      lead: LeadRecord;
+      collabCash: number;
+      commissionCash: number;
+    }> = [];
+
+    for (const lead of periodWonLeads) {
+      const q = getLeadTotalQuote(lead);
+      if (typeof q === 'number') contractedValue += q;
+      const collabPays = parseCollabPayments(lead.collabPaymentsJson);
+      collabCollected += sumCollabPayments(collabPays);
+      const breakdown = getLeadHybridBreakdown(lead);
+      accruedCommission += breakdown.totalAccrued;
+      taxableBaseCollected += breakdown.totalTaxableBase;
+      if (typeof lead.commissionAmount === 'number') generatedCommission += lead.commissionAmount;
+    }
+
+    let totalAcquisitionCost = 0;
+    let openIncidentsCount = 0;
+    let openIncidentsAmount = 0;
+    let resolvedIncidentsCount = 0;
+    const openIncidentLeads: { lead: LeadRecord; count: number; amount: number; types: string }[] = [];
+
+    for (const lead of periodLeadsWithCostOrIncidents) {
+      if (typeof lead.acquisitionCost === 'number' && Number.isFinite(lead.acquisitionCost)) {
+        totalAcquisitionCost += lead.acquisitionCost;
+      }
+      const collabPays = parseCollabPayments(lead.collabPaymentsJson);
+      const commPays = parseCommissionPayments(lead.commissionPaymentsJson);
+      const collabCash = collabPays
+        .filter((p) => p.method === 'efectivo')
+        .reduce((s, p) => s + p.amount, 0);
+      const commissionCash =
+        commPays.length > 0
+          ? commPays
+              .filter((p) => p.paymentMethod === 'efectivo' || p.billingType === 'efectivo')
+              .reduce((s, p) => s + p.amount, 0)
+          : lead.commissionPaymentMethod === 'efectivo' ||
+              lead.commissionBillingType === 'efectivo'
+            ? (lead.commissionAmount || 0)
+            : 0;
+      if (collabCash >= cashLimitEur || commissionCash >= cashLimitEur) {
+        cashLimitExceededLeads.push({
+          lead,
+          collabCash: Math.round(collabCash * 100) / 100,
+          commissionCash: Math.round(commissionCash * 100) / 100,
+        });
+      }
+
+      const incs = parseLeadIncidents(lead.incidentsJson);
+      if (incs.length > 0) {
+        const openIncs = incs.filter((i) => i.status === 'abierta');
+        const resolvedIncs = incs.filter((i) => i.status === 'resuelta');
+        resolvedIncidentsCount += resolvedIncs.length;
+        if (openIncs.length > 0) {
+          const amt = sumLeadIncidents(openIncs, 'abierta');
+          openIncidentsCount += openIncs.length;
+          openIncidentsAmount += amt;
+          openIncidentLeads.push({
+            lead,
+            count: openIncs.length,
+            amount: amt,
+            types: Array.from(new Set(openIncs.map((i) => INCIDENT_TYPE_LABELS[i.type]))).join(', '),
+          });
+        }
+      }
+    }
+
+    const totalPlatformCollected = totals.basePaid + totals.cashCollected;
+    const totalPlatformBilled = totals.baseIssued + totals.cashTotal;
+    const totalPlatformPending = Math.max(
+      0,
+      Math.round((Math.max(accruedCommission, generatedCommission) - totalPlatformCollected) * 100) / 100,
+    );
+    const collabPending = Math.max(0, Math.round((contractedValue - collabCollected) * 100) / 100);
+    const realNetProfit = Math.round((totals.netEstimated + totals.cashTotal - totalAcquisitionCost) * 100) / 100;
+
+    return {
+      wonCount: periodWonLeads.length,
+      contractedValue: Math.round(contractedValue * 100) / 100,
+      collabCollected: Math.round(collabCollected * 100) / 100,
+      taxableBaseCollected: Math.round(taxableBaseCollected * 100) / 100,
+      collabPending,
+      generatedCommission: Math.round(generatedCommission * 100) / 100,
+      accruedCommission: Math.round(accruedCommission * 100) / 100,
+      totalPlatformBilled: Math.round(totalPlatformBilled * 100) / 100,
+      totalPlatformCollected: Math.round(totalPlatformCollected * 100) / 100,
+      totalPlatformPending,
+      totalAcquisitionCost: Math.round(totalAcquisitionCost * 100) / 100,
+      realNetProfit,
+      openIncidentsCount,
+      openIncidentsAmount: Math.round(openIncidentsAmount * 100) / 100,
+      resolvedIncidentsCount,
+      openIncidentLeads,
+      cashLimitExceededLeads,
+    };
+  }, [leads, selectedYear, selectedQuarter, totals, cashLimitEur]);
+
+  const collaboratorSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        wonCount: number;
+        contracted: number;
+        collabCollected: number;
+        accrued: number;
+        invoiced: number;
+        collected: number;
+        pendingToInvoice: number;
+        legacyCash: number;
+        leads: LeadRecord[];
+      }
+    >();
+    const matchesPeriod = (lead: LeadRecord) => {
+      const rawDate =
+        lead.acceptedQuoteDate ||
+        lead.assignedDate ||
+        lead.commissionPaidDate ||
+        lead.updatedAt ||
+        lead.createdAt;
+      const qInfo = getQuarterInfo(rawDate);
+      if (!qInfo) return false;
+      if (qInfo.year !== selectedYear) return false;
+      if (selectedQuarter !== 'todos' && qInfo.quarter !== selectedQuarter) return false;
+      return true;
+    };
+
+    for (const lead of leads) {
+      if (!matchesPeriod(lead)) continue;
+      const won = isLeadWon(lead);
+      const commPayments = parseCommissionPayments(lead.commissionPaymentsJson);
+      if (!won && commPayments.length === 0) continue;
+      const key = (lead.collaboratorId || lead.collaboratorName || 'sin_colaborador').trim().toLowerCase();
+      const name = lead.collaboratorName?.trim() || 'Sin colaborador asignado';
+      let group = map.get(key);
+      if (!group) {
+        group = {
+          key,
+          name,
+          wonCount: 0,
+          contracted: 0,
+          collabCollected: 0,
+          accrued: 0,
+          invoiced: 0,
+          collected: 0,
+          pendingToInvoice: 0,
+          legacyCash: 0,
+          leads: [],
+        };
+        map.set(key, group);
+      }
+      group.leads.push(lead);
+      if (won) {
+        group.wonCount += 1;
+        group.contracted += getLeadTotalQuote(lead) ?? 0;
+      }
+      group.collabCollected += sumCollabPayments(parseCollabPayments(lead.collabPaymentsJson));
+      const accrued = getLeadAccruedCommission(lead);
+      group.accrued += accrued;
+
+      if (commPayments.length > 0) {
+        for (const p of commPayments) {
+          if (p.billingType === 'efectivo') {
+            group.legacyCash += p.amount;
+          } else {
+            if (p.status === 'facturada' || p.status === 'cobrada') group.invoiced += p.amount;
+            if (p.status === 'cobrada') group.collected += p.amount;
+            if (isPendingStatus(p.status)) group.pendingToInvoice += p.amount;
+          }
+        }
+      } else if (typeof lead.commissionAmount === 'number') {
+        if (lead.commissionBillingType === 'efectivo') {
+          group.legacyCash += lead.commissionAmount;
+        } else {
+          if (lead.commissionStatus === 'facturada' || lead.commissionStatus === 'cobrada') {
+            group.invoiced += lead.commissionAmount;
+          }
+          if (lead.commissionStatus === 'cobrada') {
+            group.collected += lead.commissionAmount;
+          }
+          if (!lead.commissionStatus || isPendingStatus(lead.commissionStatus)) {
+            group.pendingToInvoice += lead.commissionAmount;
+          }
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.accrued - a.accrued || b.invoiced - a.invoiced);
+  }, [leads, selectedYear, selectedQuarter]);
 
   const tableTotals = useMemo(() => {
     let base = 0;
@@ -399,7 +680,8 @@ export function BillingView({
               id: createClientItemId('pag'),
               date: today,
               amount: item.base,
-              billingType: item.billingType,
+              billingType: 'facturable',
+              paymentMethod: lead.commissionPaymentMethod || 'transferencia',
               status: 'facturada',
               ...(inv ? { invoiceNumber: inv } : {}),
               note: 'Resto certificado',
@@ -457,7 +739,8 @@ export function BillingView({
                 id: createClientItemId('pag'),
                 date: today,
                 amount: item.base,
-                billingType: item.billingType,
+                billingType: 'facturable',
+                paymentMethod: lead.commissionPaymentMethod || 'transferencia',
                 status: 'cobrada',
                 note: 'Cobro resto',
               },
@@ -498,14 +781,31 @@ export function BillingView({
       const isFacturable = i.billingType === 'facturable';
       const ivaAmount = isFacturable ? i.base * IVA_RATE : 0;
       const irpfAmount = isFacturable ? i.base * (irpfPercent / 100) : 0;
+      const snapshot = parseCommissionTermsSnapshot(i.lead.commissionTermsSnapshotJson);
+      const breakdown = getLeadHybridBreakdown(i.lead);
       return {
         quarter: `${i.year}-${i.quarterKey}`,
         date: i.isoDate,
         billingType: COMMISSION_BILLING_TYPE_LABELS[i.billingType],
+        paymentMethod: i.paymentMethod
+          ? COMMISSION_PAYMENT_METHOD_LABELS[i.paymentMethod]
+          : '',
+        legacyTag: i.billingType === 'efectivo' ? 'HISTORICO_SIN_FACTURA_REVISAR' : '',
         invoiceNumber: i.invoiceNumber,
         referenceId: i.lead.referenceId,
         collaboratorName: i.lead.collaboratorName || '',
         serviceType: i.entryLabel ? `${i.lead.serviceType} (${i.entryLabel})` : i.lead.serviceType,
+        commissionMode: COMMISSION_MODE_LABELS[i.lead.commissionMode || 'porcentaje'],
+        tierLabel: i.lead.commissionTierLabel || snapshot?.tierLabel || '',
+        fixedFee: snapshot?.fixedFee ?? i.lead.commissionFixedAmount,
+        variablePercent: snapshot?.variablePercent ?? i.lead.commissionPercent,
+        snapshotSource: snapshot ? SNAPSHOT_SOURCE_LABELS[snapshot.source] : '',
+        overrideReason: i.lead.commissionOverrideReason || snapshot?.overrideReason || '',
+        totalQuote: i.totalQuote,
+        collabCollected: sumCollabPayments(parseCollabPayments(i.lead.collabPaymentsJson)),
+        taxableBaseCollected: breakdown.totalTaxableBase,
+        accruedCommission: breakdown.totalAccrued,
+        acquisitionCost: i.lead.acquisitionCost,
         baseAmount: i.base,
         ivaAmount,
         irpfAmount,
@@ -528,17 +828,31 @@ export function BillingView({
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#8a6328]" />
           <div className="space-y-1">
             <p className="font-semibold text-[#14263D]">
-              Preparación fiscal · Control de comisiones facturables y cobros en efectivo
+              Preparación fiscal · Facturación obligatoria de comisiones híbridas (fijo + %)
             </p>
             <p className="leading-relaxed">
-              Las previsiones de IVA (21%) e IRPF se calculan únicamente sobre operaciones marcadas
-              como <strong>Con factura</strong>. Pulsa sobre cualquier tarjeta para ver el historial
-              detallado. Recuerda revisar con tu gestor o asesor fiscal todos los ingresos reales de
-              la actividad antes de presentar los modelos trimestrales.
+              Toda nueva comisión comercial debe documentarse y facturarse, con independencia del
+              medio de pago (transferencia, tarjeta, Bizum o efectivo &lt; {formatEur(cashLimitEur)}).
+              Las previsiones de IVA ({vatRatePercent}%) e IRPF se calculan sobre registros{' '}
+              <strong>Con factura</strong>. Los registros antiguos sin factura se conservan solo
+              como histórico heredado para revisión con tu asesor fiscal.
             </p>
           </div>
         </div>
       </div>
+
+      {opsSettings && onNewInvoice && onRectifyInvoice && onInvoicesChanged && onNotify && (
+        <InvoicesLedgerSection
+          invoices={invoices}
+          settings={opsSettings}
+          canManageBilling={canManageBilling}
+          onNewInvoice={onNewInvoice}
+          onEditDraft={onEditDraft}
+          onRectifyInvoice={onRectifyInvoice}
+          onInvoicesChanged={onInvoicesChanged}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* Filters toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border border-[#14263D]/12 bg-white p-4">
@@ -580,9 +894,22 @@ export function BillingView({
             onChange={(e) => setBillingFilter(e.target.value as typeof billingFilter)}
             className="border border-[#14263D]/20 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14263D]"
           >
-            <option value="todos">Todas las modalidades</option>
-            <option value="facturable">Solo con factura</option>
-            <option value="efectivo">Solo efectivo (sin factura)</option>
+            <option value="todos">Todos los regímenes</option>
+            <option value="facturable">Con factura (vigente)</option>
+            <option value="efectivo">Histórico heredado (s/f)</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="border border-[#14263D]/20 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14263D]"
+          >
+            <option value="todos">Todos los estados</option>
+            <option value="pendiente_devengo">Pendiente de devengo</option>
+            <option value="devengada">Devengada</option>
+            <option value="facturada">Facturada</option>
+            <option value="cobrada">Cobrada</option>
+            <option value="pendiente">Pendiente (heredado)</option>
           </select>
 
           <div className="flex items-center gap-2 text-xs">
@@ -616,6 +943,233 @@ export function BillingView({
           Exportar CSV para gestor
         </button>
       </div>
+
+      {/* 3 separated magnitudes + Profitability & Incidents overview */}
+      <section className="space-y-3 border border-[#14263D]/15 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[#14263D]">
+              Control financiero separado · {periodLabel}
+            </h3>
+            <p className="text-[11px] text-[#5a6470]">
+              Tres magnitudes distintas para no mezclar el volumen de obra con lo cobrado por el
+              colaborador ni con los ingresos propios de {siteConfig.brandName}.
+            </p>
+          </div>
+          <span className="border border-[#14263D]/15 bg-[#F5F6F7] px-2.5 py-1 text-[11px] font-semibold text-[#14263D] tabular-nums">
+            {threeMagnitudes.wonCount}{' '}
+            {threeMagnitudes.wonCount === 1 ? 'obra ganada' : 'obras ganadas'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="border-l-4 border-[#14263D] bg-[#F5F6F7] p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-[#5a6470]">
+              1. Valor de reformas contratadas
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#14263D]">
+              {formatEur(threeMagnitudes.contractedValue)}
+            </p>
+            <p className="mt-1 text-[11px] text-[#5a6470]">
+              Presupuestos aceptados + ampliaciones (no es ingreso de {siteConfig.brandName})
+            </p>
+          </div>
+
+          <div className="border-l-4 border-[#005AA7] bg-[#f4f8fc] p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-[#005AA7]">
+              2. Cobrado por colaboradores
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#005AA7]">
+              {formatEur(threeMagnitudes.collabCollected)}
+            </p>
+            <p className="mt-1 text-[11px] text-[#5a6470] tabular-nums">
+              Base imp. (s/IVA): {formatEur(threeMagnitudes.taxableBaseCollected)} · Pend.:{' '}
+              {formatEur(threeMagnitudes.collabPending)}
+            </p>
+          </div>
+
+          <div className="border-l-4 border-[#C69A57] bg-[#faf7f1] p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-[#8a6328]">
+              3. Ingresos de {siteConfig.brandName}
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#14263D]">
+              {formatEur(threeMagnitudes.totalPlatformCollected)}
+              <span className="ml-1.5 text-xs font-semibold text-[#15803d]">cobrado</span>
+            </p>
+            <p className="mt-1 text-[11px] text-[#5a6470] tabular-nums">
+              Devengada real: <strong>{formatEur(threeMagnitudes.accruedCommission)}</strong> · Est.:{' '}
+              {formatEur(threeMagnitudes.generatedCommission)} · Fact.:{' '}
+              {formatEur(threeMagnitudes.totalPlatformBilled)}
+            </p>
+          </div>
+
+          <div
+            className={`border-l-4 p-3.5 ${
+              threeMagnitudes.realNetProfit < 0
+                ? 'border-[#9b1c1c] bg-[#fef2f2]'
+                : 'border-[#15803d] bg-[#f4fbf6]'
+            }`}
+          >
+            <p
+              className={`text-[10px] font-bold uppercase tracking-wide ${
+                threeMagnitudes.realNetProfit < 0 ? 'text-[#9b1c1c]' : 'text-[#15803d]'
+              }`}
+            >
+              Rentabilidad neta real
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#14263D]">
+              {formatEur(threeMagnitudes.realNetProfit)}
+            </p>
+            <p className="mt-1 text-[11px] text-[#5a6470] tabular-nums">
+              Costes captación/gestión: −{formatEur(threeMagnitudes.totalAcquisitionCost)}
+            </p>
+          </div>
+        </div>
+
+        {threeMagnitudes.cashLimitExceededLeads.length > 0 && (
+          <div className="border border-[#9b1c1c]/35 bg-[#fef2f2] px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#9b1c1c]">
+                <Banknote className="h-4 w-4" />
+                Alerta límite en efectivo (≥ {formatEur(cashLimitEur)}, Ley 7/2012):{' '}
+                {threeMagnitudes.cashLimitExceededLeads.length}{' '}
+                {threeMagnitudes.cashLimitExceededLeads.length === 1 ? 'proyecto' : 'proyectos'}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {threeMagnitudes.cashLimitExceededLeads.map(({ lead, collabCash, commissionCash }) => (
+                <button
+                  key={lead.id}
+                  type="button"
+                  onClick={() => onOpenLead(lead)}
+                  className="cursor-pointer border border-[#9b1c1c]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14263D] hover:bg-[#faf7f1]"
+                >
+                  <span className="font-mono text-[#005AA7]">{lead.referenceId}</span> ·{' '}
+                  {collabCash >= cashLimitEur
+                    ? `Efectivo colab.: ${formatEur(collabCash)}`
+                    : `Efectivo comisión: ${formatEur(commissionCash)}`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(threeMagnitudes.openIncidentsCount > 0 || threeMagnitudes.resolvedIncidentsCount > 0) && (
+          <div className="border border-[#9b1c1c]/25 bg-[#fef8f8] px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#9b1c1c]">
+                <AlertTriangle className="h-4 w-4" />
+                Incidencias en {periodLabel}: {threeMagnitudes.openIncidentsCount} abiertas
+                {threeMagnitudes.openIncidentsAmount > 0
+                  ? ` (${formatEur(threeMagnitudes.openIncidentsAmount)})`
+                  : ''}{' '}
+                · {threeMagnitudes.resolvedIncidentsCount} resueltas
+              </span>
+            </div>
+            {threeMagnitudes.openIncidentLeads.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {threeMagnitudes.openIncidentLeads.map((item) => (
+                  <button
+                    key={item.lead.id}
+                    type="button"
+                    onClick={() => onOpenLead(item.lead)}
+                    className="cursor-pointer border border-[#9b1c1c]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14263D] hover:bg-[#fef2f2]"
+                  >
+                    <span className="font-mono text-[#005AA7]">{item.lead.referenceId}</span> ·{' '}
+                    {item.types} ({item.count}
+                    {item.amount > 0 ? ` · ${formatEur(item.amount)}` : ''})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible grouping by collaborator */}
+      <section className="border border-[#14263D]/12 bg-white">
+        <button
+          type="button"
+          onClick={() => setShowCollabGrouping((v) => !v)}
+          className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#F5F6F7]"
+        >
+          <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#14263D]">
+            <Building2 className="h-4 w-4 text-[#005AA7]" />
+            Resumen agrupado por colaborador · {periodLabel} ({collaboratorSummary.length})
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 text-[#5a6470] transition-transform ${
+              showCollabGrouping ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+        {showCollabGrouping && (
+          <div className="overflow-x-auto border-t border-[#14263D]/10">
+            {collaboratorSummary.length === 0 ? (
+              <p className="px-4 py-5 text-xs text-[#5a6470]">
+                No hay operaciones por colaborador en {periodLabel}.
+              </p>
+            ) : (
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-[#14263D]/10 bg-[#F5F6F7] text-[10px] font-semibold uppercase tracking-wide text-[#5a6470]">
+                  <tr>
+                    <th className="px-4 py-2.5">Colaborador</th>
+                    <th className="px-4 py-2.5 text-center">Obras</th>
+                    <th className="px-4 py-2.5 text-right">Devengada</th>
+                    <th className="px-4 py-2.5 text-right">Facturada</th>
+                    <th className="px-4 py-2.5 text-right">Cobrada</th>
+                    <th className="px-4 py-2.5 text-right">Pend. facturar</th>
+                    <th className="px-4 py-2.5 text-right">Histórico s/f</th>
+                    <th className="px-4 py-2.5">Proyectos</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#14263D]/10">
+                  {collaboratorSummary.map((c) => (
+                    <tr key={c.key} className="hover:bg-[#F5F6F7]">
+                      <td className="px-4 py-2.5 font-semibold text-[#14263D]">{c.name}</td>
+                      <td className="px-4 py-2.5 text-center tabular-nums">{c.wonCount}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#8a6328]">
+                        {formatEur(c.accrued)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#005AA7]">
+                        {formatEur(c.invoiced)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#15803d]">
+                        {formatEur(c.collected)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#8a6328]">
+                        {formatEur(c.pendingToInvoice)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#9b1c1c]">
+                        {c.legacyCash > 0 ? formatEur(c.legacyCash) : '—'}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap gap-1">
+                          {c.leads.slice(0, 5).map((l) => (
+                            <button
+                              key={l.id}
+                              type="button"
+                              onClick={() => onOpenLead(l)}
+                              className="cursor-pointer border border-[#14263D]/15 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#005AA7] hover:bg-[#e6f0fa]"
+                            >
+                              {l.referenceId}
+                            </button>
+                          ))}
+                          {c.leads.length > 5 && (
+                            <span className="text-[10px] text-[#5a6470]">
+                              +{c.leads.length - 5}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* KPI cards — all interactive for detailed histories */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -657,7 +1211,7 @@ export function BillingView({
         >
           <div className="flex items-center justify-between gap-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6470]">
-              IVA repercutido (21%)
+              IVA repercutido ({vatRatePercent}%)
             </p>
             <ChevronRight
               className={`h-3.5 w-3.5 text-[#005AA7] transition-transform ${
@@ -737,25 +1291,28 @@ export function BillingView({
           </p>
           <p className="mt-0.5 text-[11px] font-semibold text-[#8a6328] underline">
             Ver {totals.pendingCount} {totals.pendingCount === 1 ? 'obra' : 'obras'}
+            {totals.devengadaPendingCount > 0
+              ? ` (${totals.devengadaPendingCount} dev.)`
+              : ''}
           </p>
         </button>
 
-        {/* Cash / non-invoiced summary card — opens history panel */}
+        {/* Legacy non-invoiced cash history card (read-only) */}
         <button
           type="button"
           onClick={() => toggleBreakdown('cash')}
           className={`cursor-pointer border p-4 text-left transition-colors ${
             activeBreakdown === 'cash'
-              ? 'border-[#14263D] bg-[#e8ecf1] ring-2 ring-[#14263D]/20'
-              : 'border-[#14263D]/15 bg-[#F5F6F7] hover:border-[#14263D]/40'
+              ? 'border-[#9b1c1c] bg-[#fef2f2] ring-2 ring-[#9b1c1c]/20'
+              : 'border-[#9b1c1c]/25 bg-[#fef8f8] hover:border-[#9b1c1c]/50'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6470]">
-              Efectivo (sin factura)
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#9b1c1c]">
+              Histórico heredado (s/f)
             </p>
             <ChevronRight
-              className={`h-3.5 w-3.5 text-[#14263D] transition-transform ${
+              className={`h-3.5 w-3.5 text-[#9b1c1c] transition-transform ${
                 activeBreakdown === 'cash' ? 'rotate-90' : ''
               }`}
             />
@@ -763,8 +1320,8 @@ export function BillingView({
           <p className="mt-1 text-lg font-bold tabular-nums text-[#14263D]">
             {formatEur(totals.cashTotal)}
           </p>
-          <p className="mt-0.5 text-[11px] font-semibold text-[#14263D] underline">
-            Ver {totals.cashCount} {totals.cashCount === 1 ? 'registro' : 'registros'}
+          <p className="mt-0.5 text-[11px] font-semibold text-[#9b1c1c] underline">
+            Revisar {totals.cashCount} {totals.cashCount === 1 ? 'registro' : 'registros'}
           </p>
         </button>
       </div>
@@ -828,6 +1385,15 @@ export function BillingView({
                                 Facturar a: {item.lead.collaboratorName || 'Sin colaborador asignado'}
                               </span>
                               <span className="text-xs text-[#5a6470]">· {item.quarterKey}</span>
+                              <span
+                                className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  item.status === 'devengada'
+                                    ? 'border-[#9b1c1c]/30 bg-[#fef2f2] text-[#9b1c1c]'
+                                    : 'border-[#C69A57]/40 bg-[#faf7f1] text-[#8a6328]'
+                                }`}
+                              >
+                                {COMMISSION_STATUS_LABELS[item.status]}
+                              </span>
                               {item.entryLabel && (
                                 <span
                                   className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -1130,14 +1696,14 @@ export function BillingView({
             </section>
           )}
 
-          {/* 3. CASH / NON-INVOICED HISTORY */}
+          {/* 3. LEGACY NON-INVOICED HISTORY (READ-ONLY) */}
           {activeBreakdown === 'cash' && (
-            <section className="border-2 border-[#14263D] bg-white shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#14263D]/15 bg-[#e8ecf1] px-5 py-3">
+            <section className="border-2 border-[#9b1c1c]/50 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#9b1c1c]/20 bg-[#fef2f2] px-5 py-3">
                 <div className="flex items-center gap-2">
-                  <Banknote className="h-4 w-4 text-[#14263D]" />
-                  <h3 className="text-sm font-bold text-[#14263D]">
-                    Historial de comisiones en efectivo (sin factura) · {periodLabel} (
+                  <Banknote className="h-4 w-4 text-[#9b1c1c]" />
+                  <h3 className="text-sm font-bold text-[#9b1c1c]">
+                    Histórico heredado (sin factura — revisar con asesor) · {periodLabel} (
                     {cashHistoryItems.length}{' '}
                     {cashHistoryItems.length === 1 ? 'registro' : 'registros'} ·{' '}
                     <span className="tabular-nums">{formatEur(totals.cashTotal)}</span>)
@@ -1149,17 +1715,17 @@ export function BillingView({
                     onClick={() =>
                       setBillingFilter((prev) => (prev === 'efectivo' ? 'todos' : 'efectivo'))
                     }
-                    className="cursor-pointer border border-[#14263D]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14263D] hover:bg-[#F5F6F7]"
+                    className="cursor-pointer border border-[#9b1c1c]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#9b1c1c] hover:bg-[#faf7f1]"
                   >
                     {billingFilter === 'efectivo'
                       ? 'Mostrar todo en tabla'
-                      : 'Filtrar tabla solo efectivo'}
+                      : 'Filtrar tabla histórico s/f'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveBreakdown(null)}
                     className="cursor-pointer p-1 text-[#5a6470] hover:text-[#14263D]"
-                    aria-label="Cerrar historial en efectivo"
+                    aria-label="Cerrar histórico heredado"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1168,32 +1734,32 @@ export function BillingView({
 
               <div className="grid grid-cols-2 gap-3 border-b border-[#14263D]/10 bg-[#F5F6F7] px-5 py-3 text-xs sm:grid-cols-3 tabular-nums">
                 <div>
-                  <span className="text-[#5a6470]">Total registrado en efectivo</span>
+                  <span className="text-[#5a6470]">Total histórico heredado (s/f)</span>
                   <p className="text-sm font-bold text-[#14263D]">{formatEur(totals.cashTotal)}</p>
                 </div>
                 <div>
-                  <span className="text-[#5a6470]">Ya cobrado</span>
+                  <span className="text-[#5a6470]">Registrado como cobrado</span>
                   <p className="text-sm font-bold text-[#15803d]">
                     {formatEur(totals.cashCollected)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5a6470]">Pendiente de cobro</span>
-                  <p className="text-sm font-bold text-[#8a6328]">
+                  <span className="text-[#5a6470]">Pendiente de regularizar</span>
+                  <p className="text-sm font-bold text-[#9b1c1c]">
                     {formatEur(Math.max(0, totals.cashTotal - totals.cashCollected))}
                   </p>
                 </div>
               </div>
 
-              <p className="border-b border-[#14263D]/10 bg-[#faf7f1] px-5 py-2 text-[11px] text-[#5a4218]">
-                Estos importes se muestran aparte de la previsión de IVA/IRPF. Recuerda revisar
-                con tu gestor o asesor fiscal cómo declarar correctamente todos los ingresos reales
-                de tu actividad.
+              <p className="border-b border-[#9b1c1c]/15 bg-[#faf7f1] px-5 py-2 text-[11px] text-[#5a4218]">
+                Vista de <strong>solo lectura</strong> para registros antiguos creados antes de la
+                obligación de facturar todas las comisiones comerciales. No se permite crear nuevos
+                registros sin factura; consulta con tu asesor fiscal su regularización.
               </p>
 
               {cashHistoryItems.length === 0 ? (
                 <div className="px-5 py-6 text-xs text-[#5a6470]">
-                  No hay comisiones registradas en efectivo (sin factura) en {periodLabel}.
+                  No hay registros históricos heredados sin factura en {periodLabel}.
                 </div>
               ) : (
                 <ul className="divide-y divide-[#14263D]/10">
@@ -1260,21 +1826,8 @@ export function BillingView({
                           onClick={() => onOpenLead(item.lead)}
                           className="cursor-pointer border border-[#14263D]/20 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14263D] hover:bg-[#F5F6F7]"
                         >
-                          Abrir ficha
+                          Revisar ficha
                         </button>
-                        {item.status !== 'cobrada' && (
-                          <button
-                            type="button"
-                            disabled={markingPaidKey === item.entryKey}
-                            onClick={() => void handleMarkCollected(item)}
-                            className="inline-flex cursor-pointer items-center gap-1 bg-[#15803d] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#166534] disabled:opacity-60"
-                          >
-                            {markingPaidKey === item.entryKey && (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            )}
-                            Marcar cobrada
-                          </button>
-                        )}
                       </div>
                     </li>
                     );
@@ -1361,13 +1914,13 @@ export function BillingView({
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#5a6470]">Efectivo (s/f):</dt>
+                <dt className="text-[#5a6470]">Histórico s/f:</dt>
                 <dd>
                   {q.cashTotal > 0 ? (
                     <button
                       type="button"
                       onClick={() => toggleBreakdown('cash', q.quarter)}
-                      className="cursor-pointer font-semibold text-[#14263D] underline hover:text-[#005AA7]"
+                      className="cursor-pointer font-semibold text-[#9b1c1c] underline hover:text-[#14263D]"
                     >
                       {formatEur(q.cashTotal)} ({q.cashCount})
                     </button>
@@ -1442,11 +1995,16 @@ export function BillingView({
                         className={`inline-block border px-2 py-0.5 text-[10px] font-semibold ${
                           isFacturable
                             ? 'border-[#005AA7]/25 bg-[#e6f0fa] text-[#005AA7]'
-                            : 'border-[#14263D]/20 bg-[#f3f4f6] text-[#4b5563]'
+                            : 'border-[#9b1c1c]/25 bg-[#fef2f2] text-[#9b1c1c]'
                         }`}
                       >
-                        {isFacturable ? 'Con factura' : 'Efectivo (s/f)'}
+                        {isFacturable ? 'Con factura' : 'Histórico s/f'}
                       </span>
+                      {item.paymentMethod && (
+                        <div className="mt-0.5 text-[10px] text-[#5a6470]">
+                          {COMMISSION_PAYMENT_METHOD_LABELS[item.paymentMethod]}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono font-semibold text-[#14263D]">
                       {item.invoiceNumber || (
@@ -1471,7 +2029,28 @@ export function BillingView({
                       )}
                     </td>
                     <td className="px-4 py-3 text-[#14263D]">
-                      {item.lead.collaboratorName || '—'}
+                      <div>{item.lead.collaboratorName || '—'}</div>
+                      {contracts.length > 0 && item.lead.collaboratorName && (
+                        <span
+                          className={`mt-0.5 inline-block border px-1.5 py-0.5 text-[9px] font-semibold ${
+                            hasValidMarcoContractForCollab(
+                              contracts,
+                              item.lead.collaboratorId,
+                              item.lead.collaboratorName,
+                            )
+                              ? 'border-[#15803d]/30 bg-[#f4fbf6] text-[#15803d]'
+                              : 'border-[#C69A57]/45 bg-[#faf7f1] text-[#8a6328]'
+                          }`}
+                        >
+                          {hasValidMarcoContractForCollab(
+                            contracts,
+                            item.lead.collaboratorId,
+                            item.lead.collaboratorName,
+                          )
+                            ? 'Marco vigente'
+                            : 'Sin marco vigente'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#14263D]">
                       {formatEur(item.base)}
@@ -1492,7 +2071,9 @@ export function BillingView({
                             ? 'border-[#15803d]/25 bg-[#f4fbf6] text-[#15803d]'
                             : item.status === 'facturada'
                               ? 'border-[#005AA7]/25 bg-[#e6f0fa] text-[#005AA7]'
-                              : 'border-[#C69A57]/40 bg-[#faf7f1] text-[#8a6328]'
+                              : item.status === 'devengada'
+                                ? 'border-[#9b1c1c]/25 bg-[#fef2f2] text-[#9b1c1c]'
+                                : 'border-[#C69A57]/40 bg-[#faf7f1] text-[#8a6328]'
                         }`}
                       >
                         {COMMISSION_STATUS_LABELS[item.status]}

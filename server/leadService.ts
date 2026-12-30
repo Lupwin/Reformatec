@@ -3,6 +3,7 @@ import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
 import { z } from 'zod';
+import { checkDistributedRateLimit } from './rateLimit.js';
 
 export const SERVICE_OPTIONS = [
   'Reforma integral',
@@ -308,7 +309,7 @@ function classifyGmailError(err: unknown, passwordToHide: string): {
   };
 }
 
-function createGmailTransporter(user: string, pass: string, port: 465 | 587) {
+export function createGmailTransporter(user: string, pass: string, port: 465 | 587) {
   return nodemailer.createTransport({
     host: 'smtp.gmail.com',
     port,
@@ -321,7 +322,7 @@ function createGmailTransporter(user: string, pass: string, port: 465 | 587) {
   });
 }
 
-function isNetworkLevelError(err: unknown): boolean {
+export function isNetworkLevelError(err: unknown): boolean {
   const code = String(((err || {}) as NodemailerLikeError).code || '');
   return ['ETIMEDOUT', 'ECONNECTION', 'ECONNREFUSED', 'ENOTFOUND', 'ESOCKET', 'EHOSTUNREACH'].includes(
     code,
@@ -475,6 +476,11 @@ export function getEmailConfigStatus(): EmailConfigStatus {
   }
 
   return { configured: false, provider: 'none', missingVars, lastDiagnostic };
+}
+
+export function getPublicConfigStatus(): { emailConfigured: boolean } {
+  const status = getEmailConfigStatus();
+  return { emailConfigured: status.configured };
 }
 
 function escapeHtml(text: string): string {
@@ -1023,7 +1029,7 @@ export async function deliverLeadEmail(lead: LeadPayload): Promise<DeliveryResul
           provider: 'gmail',
           port,
           category: 'OK',
-          summary: `Envío completado mediante smtp.gmail.com:${port} (${referenceId}).`,
+          summary: `Envío completado mediante smtp.gmail.com:${port}.`,
           checkedAt: new Date().toISOString(),
         };
 
@@ -1095,6 +1101,7 @@ export async function deliverLeadEmail(lead: LeadPayload): Promise<DeliveryResul
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         from: adminFrom,
         to: [recipient],
@@ -1137,6 +1144,7 @@ export async function deliverLeadEmail(lead: LeadPayload): Promise<DeliveryResul
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           from: clientFrom,
           to: [lead.email],
@@ -1261,19 +1269,12 @@ export async function deliverLeadEmail(lead: LeadPayload): Promise<DeliveryResul
   }
 }
 
-// Simple in-memory per-IP rate limiter for lead submissions
-const rateStore = new Map<string, number[]>();
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_REQUESTS = 5;
-
-export function checkRateLimit(clientKey: string): boolean {
-  const now = Date.now();
-  const timestamps = (rateStore.get(clientKey) || []).filter((t) => now - t < WINDOW_MS);
-  if (timestamps.length >= MAX_REQUESTS) {
-    rateStore.set(clientKey, timestamps);
-    return false;
-  }
-  timestamps.push(now);
-  rateStore.set(clientKey, timestamps);
-  return true;
+// Rate limiter for public lead/collaborator submissions (5 req / 15 min per key)
+export async function checkRateLimit(clientKey: string): Promise<boolean> {
+  return checkDistributedRateLimit({
+    namespace: 'public_intake',
+    key: clientKey,
+    maxRequests: 5,
+    windowSeconds: 15 * 60,
+  });
 }

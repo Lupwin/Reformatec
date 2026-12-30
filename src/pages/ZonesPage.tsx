@@ -36,7 +36,7 @@ const REGION_GROUPS: { key: ServiceZoneItem['region']; title: string; subtitle: 
 
 export function ZonesPage({ onNavigate, onSelectUnlistedZone }: ZonesPageProps) {
   const { config } = useSiteConfig();
-  const areaLabel = config.serviceArea.trim() || 'Madrid, Alicante y toda España';
+  const areaLabel = config.serviceArea.trim() || 'Madrid, Alicante, Málaga y otras provincias';
   const headerTitle = /^reformas\s+en\s+/i.test(areaLabel)
     ? areaLabel
     : `Reformas en ${areaLabel}`;

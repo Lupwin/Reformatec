@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /aprobar
+Disallow: /portal
 
 Sitemap: https://www.reformatec.com/sitemap.xml

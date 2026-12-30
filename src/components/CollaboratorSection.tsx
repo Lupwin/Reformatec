@@ -178,7 +178,7 @@ export function CollaboratorSection({
                 ¿Tienes una empresa de reformas? Colabora con nosotros
               </h2>
               <p className="mt-2.5 text-sm leading-relaxed text-[#5a6470] sm:text-base">
-                Buscamos empresas y autónomos de reformas e instalaciones en Madrid, Alicante y
+                Buscamos empresas y autónomos de reformas e instalaciones en Madrid, Alicante, Málaga y
                 cualquier provincia de España para derivar proyectos acordes a su zona y especialidad.
               </p>
             </div>

@@ -5,14 +5,28 @@ import {
 import {
   CLOSURE_REASON_LABELS,
   COMMISSION_BILLING_TYPE_LABELS,
+  COMMISSION_MODE_LABELS,
   COMMISSION_STATUS_LABELS,
   getClientGroupKey,
+  getLeadAccruedCommission,
+  getLeadHybridBreakdown,
+  getLeadTotalQuote,
   LEAD_STATUS_LABELS,
   type LeadRecord,
   type LeadStatus,
+  parseCollabPayments,
+  parseLeadIncidents,
+  parseQuoteVersions,
   parseSentCollaborators,
   type SentCollaboratorStatus,
+  sumCollabPayments,
 } from '../../services/leadsStore';
+export { getClientGroupKey };
+import {
+  COMMISSION_PAYMENT_METHOD_LABELS,
+  parseCommissionTermsSnapshot,
+  SNAPSHOT_SOURCE_LABELS,
+} from '../../utils/commissions';
 import { downloadCsv } from '../../utils/csv';
 
 export const LEAD_STATUS_STYLES: Record<LeadStatus, string> = {
@@ -163,6 +177,9 @@ export interface ClientGroup {
   leads: LeadRecord[];
   latestDate: Date | null;
   totalQuoted: number;
+  totalContracted: number;
+  totalCollabCollected: number;
+  totalAccruedCommission: number;
   totalCommissionConfirmed: number;
 }
 
@@ -171,8 +188,13 @@ export function buildClientGroups(leads: LeadRecord[]): ClientGroup[] {
   for (const lead of leads) {
     const key = getClientGroupKey(lead);
     const existing = map.get(key);
-    const leadQuote = typeof lead.quoteAmount === 'number' && !isLeadLost(lead) ? lead.quoteAmount : 0;
-    const leadComm = isLeadWon(lead) && typeof lead.commissionAmount === 'number' ? lead.commissionAmount : 0;
+    const totalQuote = getLeadTotalQuote(lead) ?? 0;
+    const won = isLeadWon(lead);
+    const leadQuote = !isLeadLost(lead) ? totalQuote : 0;
+    const leadContracted = won ? totalQuote : 0;
+    const leadCollabCollected = sumCollabPayments(parseCollabPayments(lead.collabPaymentsJson));
+    const leadAccrued = getLeadAccruedCommission(lead);
+    const leadComm = won && typeof lead.commissionAmount === 'number' ? lead.commissionAmount : 0;
     if (!existing) {
       map.set(key, {
         key,
@@ -183,11 +205,17 @@ export function buildClientGroups(leads: LeadRecord[]): ClientGroup[] {
         leads: [lead],
         latestDate: lead.createdAt,
         totalQuoted: leadQuote,
+        totalContracted: leadContracted,
+        totalCollabCollected: leadCollabCollected,
+        totalAccruedCommission: leadAccrued,
         totalCommissionConfirmed: leadComm,
       });
     } else {
       existing.leads.push(lead);
       existing.totalQuoted += leadQuote;
+      existing.totalContracted += leadContracted;
+      existing.totalCollabCollected += leadCollabCollected;
+      existing.totalAccruedCommission += leadAccrued;
       existing.totalCommissionConfirmed += leadComm;
       if (lead.createdAt && (!existing.latestDate || lead.createdAt > existing.latestDate)) {
         existing.latestDate = lead.createdAt;
@@ -389,10 +417,28 @@ export function exportLeadsToCsv(leads: LeadRecord[], brandName?: string): void 
     'Origen',
     'Adjuntos',
     'Colaborador',
-    'Presupuesto enviado EUR',
+    'Fecha asignacion',
+    'Fecha presupuesto aceptado',
+    'Presupuesto inicial EUR',
+    'Presupuesto total EUR',
+    'Versiones presupuesto',
+    'Modalidad comision',
+    'Origen tarifa (snapshot)',
+    'Tramo comision',
+    'Motivo ajuste tarifa',
     'Comision %',
-    'Comision bruta EUR',
-    'Modalidad cobro',
+    'Comision fija EUR',
+    'Comision maxima estimada EUR',
+    'Base imponible cobrada colab. EUR',
+    'Comision devengada real EUR',
+    'Cobrado por colaborador EUR',
+    'Coste captacion EUR',
+    'Rentabilidad bruta EUR',
+    'Incidencias abiertas',
+    'Incidencias resueltas',
+    'Regimen facturacion',
+    'Medio pago comision',
+    'Etiqueta historico heredado',
     'Estado comision',
     'Num factura',
     'Fecha cobro/factura',
@@ -401,34 +447,72 @@ export function exportLeadsToCsv(leads: LeadRecord[], brandName?: string): void 
     'Descripcion',
     'Notas internas',
   ];
-  const rows = leads.map((lead) => [
-    lead.referenceId,
-    lead.createdAt ? lead.createdAt.toISOString().slice(0, 10) : '',
-    LEAD_STATUS_LABELS[lead.status] || lead.status,
-    lead.closureReason ? CLOSURE_REASON_LABELS[lead.closureReason] : '',
-    lead.serviceType,
-    lead.location,
-    lead.surfaceM2 ?? '',
-    lead.timeline,
-    lead.budget,
-    lead.name,
-    lead.phone,
-    lead.email,
-    lead.source || '',
-    lead.attachmentsCount ?? 0,
-    lead.collaboratorName || '',
-    lead.quoteAmount ?? '',
-    lead.commissionPercent ?? '',
-    lead.commissionAmount ?? '',
-    COMMISSION_BILLING_TYPE_LABELS[lead.commissionBillingType || 'facturable'],
-    lead.commissionStatus ? COMMISSION_STATUS_LABELS[lead.commissionStatus] : '',
-    lead.invoiceNumber || '',
-    lead.commissionPaidDate || '',
-    lead.nextFollowUpDate || '',
-    (lead.sentCollaborators || '').replace(/\n/g, ' ; '),
-    lead.description,
-    lead.notes || '',
-  ]);
+  const rows = leads.map((lead) => {
+    const totalQuote = getLeadTotalQuote(lead);
+    const collabCollected = sumCollabPayments(parseCollabPayments(lead.collabPaymentsJson));
+    const breakdown = getLeadHybridBreakdown(lead);
+    const snapshot = parseCommissionTermsSnapshot(lead.commissionTermsSnapshotJson);
+    const versions = parseQuoteVersions(lead.quoteVersionsJson);
+    const incidents = parseLeadIncidents(lead.incidentsJson);
+    const openIncidents = incidents.filter((inc) => inc.status === 'abierta').length;
+    const resolvedIncidents = incidents.filter((inc) => inc.status === 'resuelta').length;
+    const acqCost = typeof lead.acquisitionCost === 'number' ? lead.acquisitionCost : 0;
+    const grossProfit =
+      typeof lead.commissionAmount === 'number'
+        ? Math.round((lead.commissionAmount - acqCost) * 100) / 100
+        : acqCost > 0
+          ? Math.round(-acqCost * 100) / 100
+          : '';
+    const isLegacyCash = lead.commissionBillingType === 'efectivo';
+    return [
+      lead.referenceId,
+      lead.createdAt ? lead.createdAt.toISOString().slice(0, 10) : '',
+      LEAD_STATUS_LABELS[lead.status] || lead.status,
+      lead.closureReason ? CLOSURE_REASON_LABELS[lead.closureReason] : '',
+      lead.serviceType,
+      lead.location,
+      lead.surfaceM2 ?? '',
+      lead.timeline,
+      lead.budget,
+      lead.name,
+      lead.phone,
+      lead.email,
+      lead.source || '',
+      lead.attachmentsCount ?? 0,
+      lead.collaboratorName || '',
+      lead.assignedDate || '',
+      lead.acceptedQuoteDate || '',
+      lead.quoteAmount ?? '',
+      totalQuote ?? '',
+      versions.map((v) => `${v.versionLabel} (${v.date}): ${v.amount}€`).join(' ; '),
+      COMMISSION_MODE_LABELS[lead.commissionMode || 'porcentaje'],
+      snapshot ? SNAPSHOT_SOURCE_LABELS[snapshot.source] : '',
+      lead.commissionTierLabel || snapshot?.tierLabel || '',
+      lead.commissionOverrideReason || snapshot?.overrideReason || '',
+      lead.commissionPercent ?? '',
+      lead.commissionFixedAmount ?? '',
+      lead.commissionAmount ?? '',
+      breakdown.totalTaxableBase || '',
+      breakdown.totalAccrued || '',
+      collabCollected || '',
+      lead.acquisitionCost ?? '',
+      grossProfit,
+      openIncidents || '',
+      resolvedIncidents || '',
+      COMMISSION_BILLING_TYPE_LABELS[lead.commissionBillingType || 'facturable'],
+      lead.commissionPaymentMethod
+        ? COMMISSION_PAYMENT_METHOD_LABELS[lead.commissionPaymentMethod]
+        : '',
+      isLegacyCash ? 'HISTORICO_SIN_FACTURA_REVISAR' : '',
+      lead.commissionStatus ? COMMISSION_STATUS_LABELS[lead.commissionStatus] : '',
+      lead.invoiceNumber || '',
+      lead.commissionPaidDate || '',
+      lead.nextFollowUpDate || '',
+      (lead.sentCollaborators || '').replace(/\n/g, ' ; '),
+      lead.description,
+      lead.notes || '',
+    ];
+  });
   downloadCsv(`${slugifyBrandPrefix(brandName)}-solicitudes-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
 }
 
@@ -440,8 +524,11 @@ export function exportClientsToCsv(groups: ClientGroup[], brandName?: string): v
     'Ultima zona',
     'Num solicitudes',
     'Ultima fecha',
-    'Total presupuestado EUR',
-    'Comision confirmada EUR',
+    'Valor presupuestado EUR',
+    'Valor contratado EUR',
+    'Cobrado por colaboradores EUR',
+    'Comision devengada EUR',
+    'Comision estimada/confirmada EUR',
     'Referencias',
   ];
   const rows = groups.map((g) => [
@@ -452,6 +539,9 @@ export function exportClientsToCsv(groups: ClientGroup[], brandName?: string): v
     g.leads.length,
     g.latestDate ? g.latestDate.toISOString().slice(0, 10) : '',
     g.totalQuoted || '',
+    g.totalContracted || '',
+    g.totalCollabCollected || '',
+    g.totalAccruedCommission || '',
     g.totalCommissionConfirmed || '',
     g.leads.map((l) => l.referenceId).join(', '),
   ]);
@@ -476,7 +566,12 @@ export function exportCollaboratorsToCsv(
     'Seguro RC',
     'Vencimiento RC',
     'Estado',
+    'Comision fija EUR',
     'Comision habitual %',
+    'Fecha vigencia condiciones',
+    'Especialidades tarifa',
+    'Contrato aceptado',
+    'Fecha aceptacion contrato',
     'Proximo seguimiento',
     'Origen',
     'Enviadas',
@@ -500,7 +595,12 @@ export function exportCollaboratorsToCsv(
       c.hasInsurance ? 'Sí' : 'No confirmado',
       c.insuranceExpiryDate || '',
       c.status,
+      c.defaultFixedFee ?? '',
       c.defaultCommissionPercent ?? '',
+      c.commissionEffectiveDate || '',
+      c.commissionSpecialties || '',
+      c.contractAccepted ? 'Sí' : 'No',
+      c.contractAcceptedDate || '',
       c.nextFollowUpDate || '',
       c.source || '',
       st.sentCount,
@@ -518,10 +618,23 @@ export function exportBillingToCsv(
     quarter: string;
     date: string;
     billingType: string;
+    paymentMethod?: string;
+    legacyTag?: string;
     invoiceNumber: string;
     referenceId: string;
     collaboratorName: string;
     serviceType: string;
+    commissionMode?: string;
+    tierLabel?: string;
+    fixedFee?: number;
+    variablePercent?: number;
+    snapshotSource?: string;
+    overrideReason?: string;
+    totalQuote?: number;
+    collabCollected?: number;
+    taxableBaseCollected?: number;
+    accruedCommission?: number;
+    acquisitionCost?: number;
     baseAmount: number;
     ivaAmount: number;
     irpfAmount: number;
@@ -534,25 +647,51 @@ export function exportBillingToCsv(
   const headers = [
     'Trimestre',
     'Fecha',
-    'Modalidad cobro',
+    'Regimen facturacion',
+    'Medio de pago',
+    'Etiqueta historico heredado',
     'Num factura',
     'Referencia',
     'Colaborador',
     'Tipo reforma',
-    'Base EUR',
-    'IVA 21% EUR',
+    'Modalidad comision',
+    'Tramo aplicado',
+    'Fijo EUR',
+    'Variable %',
+    'Origen tarifa (snapshot)',
+    'Motivo ajuste',
+    'Valor reforma contratada EUR',
+    'Cobrado colaborador EUR',
+    'Base imponible cobrada colab. EUR',
+    'Comision devengada real EUR',
+    'Coste captacion EUR',
+    'Base comision EUR',
+    'IVA EUR',
     'IRPF EUR',
-    'Total neto EUR',
+    'Neto comision EUR',
     'Estado cobro',
   ];
   const rows = rowsData.map((r) => [
     r.quarter,
     r.date,
     r.billingType,
+    r.paymentMethod || '',
+    r.legacyTag || '',
     r.invoiceNumber,
     r.referenceId,
     r.collaboratorName,
     r.serviceType,
+    r.commissionMode || '',
+    r.tierLabel || '',
+    r.fixedFee !== undefined ? r.fixedFee.toFixed(2) : '',
+    r.variablePercent !== undefined ? String(r.variablePercent) : '',
+    r.snapshotSource || '',
+    r.overrideReason || '',
+    r.totalQuote !== undefined ? r.totalQuote.toFixed(2) : '',
+    r.collabCollected !== undefined ? r.collabCollected.toFixed(2) : '',
+    r.taxableBaseCollected !== undefined ? r.taxableBaseCollected.toFixed(2) : '',
+    r.accruedCommission !== undefined ? r.accruedCommission.toFixed(2) : '',
+    r.acquisitionCost !== undefined ? r.acquisitionCost.toFixed(2) : '',
     r.baseAmount.toFixed(2),
     r.ivaAmount.toFixed(2),
     r.irpfAmount.toFixed(2),

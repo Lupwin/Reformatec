@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { PageHeader } from '../components/PageHeader';
-import { SITE_CONFIG } from '../config/site';
+import { useSiteConfig } from '../components/SiteConfigProvider';
 import {
   fetchPublicLeadStatus,
   LEAD_STATUS_LABELS,
@@ -47,6 +47,7 @@ function formatDateTime(date: Date | null): string {
 }
 
 export function StatusPage({ onNavigate }: StatusPageProps) {
+  const { config } = useSiteConfig();
   const [referenceInput, setReferenceInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -112,10 +113,10 @@ export function StatusPage({ onNavigate }: StatusPageProps) {
   const currentStepIndex = result ? LEAD_STATUS_OPTIONS.indexOf(result.status) : -1;
 
   const whatsappQueryUrl = result
-    ? `https://wa.me/${SITE_CONFIG.whatsappNumber}?text=${encodeURIComponent(
+    ? `https://wa.me/${config.whatsappNumber}?text=${encodeURIComponent(
         `Hola, quiero consultar sobre mi solicitud de reforma con referencia ${result.referenceId}.`,
       )}`
-    : SITE_CONFIG.whatsappUrl;
+    : `https://wa.me/${config.whatsappNumber}`;
 
   return (
     <>
@@ -201,7 +202,7 @@ export function StatusPage({ onNavigate }: StatusPageProps) {
               </p>
               <div className="mt-5 flex flex-col gap-3 sm:flex-row">
                 <a
-                  href={`https://wa.me/${SITE_CONFIG.whatsappNumber}?text=${encodeURIComponent(
+                  href={`https://wa.me/${config.whatsappNumber}?text=${encodeURIComponent(
                     `Hola, no encuentro el estado de mi referencia ${notFoundRef}. ¿Podéis revisarla?`,
                   )}`}
                   target="_blank"
@@ -304,6 +305,98 @@ export function StatusPage({ onNavigate }: StatusPageProps) {
                     );
                   })}
                 </ol>
+
+                {(typeof result.progressPercent === 'number' ||
+                  typeof result.approvedAddonsCount === 'number' ||
+                  typeof result.pendingAddonsCount === 'number' ||
+                  result.publicNote ||
+                  result.milestonesJson) && (
+                  <div className="mt-7 space-y-4 border-t border-[#14263D]/10 pt-5">
+                    {typeof result.progressPercent === 'number' && (
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-xs font-semibold text-[#14263D]">
+                          <span>Progreso de obra</span>
+                          <span className="tabular-nums">{result.progressPercent}%</span>
+                        </div>
+                        <div className="h-2.5 w-full overflow-hidden bg-[#14263D]/10">
+                          <div
+                            className="h-full bg-[#005AA7] transition-all"
+                            style={{ width: `${Math.min(100, Math.max(0, result.progressPercent))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {(typeof result.approvedAddonsCount === 'number' ||
+                      typeof result.pendingAddonsCount === 'number') && (
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {typeof result.approvedAddonsCount === 'number' && (
+                          <span className="border border-[#15803d]/30 bg-[#f4fbf6] px-2.5 py-1 font-semibold text-[#15803d]">
+                            Ampliaciones aprobadas: {result.approvedAddonsCount}
+                          </span>
+                        )}
+                        {typeof result.pendingAddonsCount === 'number' &&
+                          result.pendingAddonsCount > 0 && (
+                            <span className="border border-[#C69A57]/45 bg-[#faf4e8] px-2.5 py-1 font-semibold text-[#8a6328]">
+                              Ampliaciones pendientes: {result.pendingAddonsCount}
+                            </span>
+                          )}
+                      </div>
+                    )}
+
+                    {result.publicNote && (
+                      <div className="border border-[#005AA7]/20 bg-[#eef5fb] px-4 py-3 text-xs text-[#14263D]">
+                        <strong className="font-semibold">Nota de seguimiento: </strong>
+                        {result.publicNote}
+                      </div>
+                    )}
+
+                    {(() => {
+                      if (!result.milestonesJson) return null;
+                      try {
+                        const list = JSON.parse(result.milestonesJson) as Array<{
+                          phase?: string;
+                          title?: string;
+                          date?: string;
+                          completed?: boolean;
+                        }>;
+                        if (!Array.isArray(list) || list.length === 0) return null;
+                        return (
+                          <div className="space-y-2">
+                            <p className="text-xs font-bold uppercase tracking-wide text-[#14263D]">
+                              Hitos de la reforma
+                            </p>
+                            <ul className="divide-y divide-[#14263D]/10 border border-[#14263D]/12 bg-[#F5F6F7]">
+                              {list.map((m, i) => (
+                                <li
+                                  key={i}
+                                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`inline-block h-2.5 w-2.5 shrink-0 ${
+                                        m.completed ? 'bg-[#15803d]' : 'bg-[#14263D]/25'
+                                      }`}
+                                    />
+                                    <span className="font-semibold text-[#14263D]">
+                                      {m.phase ? `${m.phase}: ` : ''}
+                                      {m.title}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 text-[11px] text-[#5a6470]">
+                                    {m.date || (m.completed ? 'Completado' : 'Pendiente')}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      } catch {
+                        return null;
+                      }
+                    })()}
+                  </div>
+                )}
               </div>
 
               <div className="mt-8 flex flex-col gap-3 border-t border-[#14263D]/10 pt-6 sm:flex-row sm:items-center sm:justify-between">

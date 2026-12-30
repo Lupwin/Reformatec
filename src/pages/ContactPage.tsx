@@ -32,7 +32,7 @@ export function ContactPage({
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Contacto' }]}
         eyebrow="Solicitud gratuita"
         title="Cuéntanos tu proyecto de reforma"
-        subtitle="Completa el formulario —puedes adjuntar fotos o planos— o escríbenos directamente por WhatsApp o correo electrónico."
+        subtitle="Completa el formulario (puedes adjuntar fotos o planos) o escríbenos directamente por WhatsApp o correo electrónico."
         onNavigate={onNavigate}
       />
 
@@ -55,7 +55,7 @@ export function ContactPage({
               <div>
                 <p className="font-semibold text-[#14263D]">Ámbito de actividad</p>
                 <p className="mt-1 text-[#5a6470]">
-                  {config.serviceArea || 'Madrid, Alicante y toda España.'}
+                  {config.serviceArea || 'Madrid, Alicante, Málaga y otras provincias.'}
                 </p>
               </div>
             </div>

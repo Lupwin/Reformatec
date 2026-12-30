@@ -99,7 +99,7 @@ export function CollaboratorsPage({ onNavigate, onOpenPrivacy }: CollaboratorsPa
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Colaboradores' }]}
         eyebrow="Red de profesionales · Sin cuotas fijas"
         title="¿Tienes una empresa de reformas? Colabora con nosotros"
-        subtitle="Conectamos empresas y autónomos de reformas e instalaciones con clientes reales en Madrid, Alicante y toda España. Sin pagar por clic ni suscripciones mensuales."
+        subtitle="Conectamos empresas y autónomos de reformas e instalaciones con clientes reales en Madrid, Alicante, Málaga y otras provincias. Sin pagar por clic ni suscripciones mensuales."
         onNavigate={onNavigate}
       />
 

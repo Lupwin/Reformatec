@@ -190,6 +190,19 @@ export function SeoLandingView({ page, onNavigate, onOpenPrivacy }: SeoLandingVi
                 </div>
               </div>
             )}
+            {page.kind === 'zona' && page.defaultLocation && siteConfig.showCalculator && (
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate(
+                    `/calculadora?zona=${encodeURIComponent(page.defaultLocation)}`,
+                  )
+                }
+                className="mt-4 inline-flex w-full cursor-pointer items-center justify-center border border-[#14263D]/20 bg-white px-4 py-2.5 text-xs font-semibold text-[#14263D] transition-colors hover:border-[#C69A57] hover:bg-[#faf7f1]"
+              >
+                Calcular precio orientativo en {page.shortLabel}
+              </button>
+            )}
             <div className="mt-6 flex flex-col items-start gap-2.5 border-t border-[#14263D]/12 pt-5 text-sm">
               <a
                 href={SITE_CONFIG.whatsappUrl}

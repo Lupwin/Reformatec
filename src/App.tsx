@@ -4,34 +4,57 @@ import { Header } from './components/Header';
 import { LegalModal } from './components/LegalModal';
 import { buildSeoLandingFaqs, SeoLandingView } from './components/SeoLandingView';
 import { SiteFooter } from './components/SiteFooter';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { useSiteConfig } from './components/SiteConfigProvider';
 import { WhatsAppWidget } from './components/WhatsAppWidget';
 import { GUIDE_ARTICLES } from './config/guides';
 import { type LegalDocKey, type ServiceOption } from './config/site';
 import { buildAllSeoLandingPages } from './services/siteConfigStore';
-import { CalculatorPage } from './pages/CalculatorPage';
-import { CollaboratorsPage } from './pages/CollaboratorsPage';
 import { ContactPage } from './pages/ContactPage';
-import { GuidesPage } from './pages/GuidesPage';
 import { HomePage } from './pages/HomePage';
-import { HowItWorksPage } from './pages/HowItWorksPage';
-import { LegalPage } from './pages/LegalPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { ServicesPage } from './pages/ServicesPage';
-import { StatusPage } from './pages/StatusPage';
-import { ZonesPage } from './pages/ZonesPage';
 import { captureLeadAttribution } from './utils/attribution';
 import { applyPageSeo } from './utils/seo';
 
 const LazyAdminPanel = lazy(() =>
   import('./components/AdminPanel').then((mod) => ({ default: mod.AdminPanel })),
 );
+const CalculatorPage = lazy(() =>
+  import('./pages/CalculatorPage').then((mod) => ({ default: mod.CalculatorPage })),
+);
+const CollaboratorsPage = lazy(() =>
+  import('./pages/CollaboratorsPage').then((mod) => ({ default: mod.CollaboratorsPage })),
+);
+const GuidesPage = lazy(() =>
+  import('./pages/GuidesPage').then((mod) => ({ default: mod.GuidesPage })),
+);
+const HowItWorksPage = lazy(() =>
+  import('./pages/HowItWorksPage').then((mod) => ({ default: mod.HowItWorksPage })),
+);
+const LegalPage = lazy(() =>
+  import('./pages/LegalPage').then((mod) => ({ default: mod.LegalPage })),
+);
+const ServicesPage = lazy(() =>
+  import('./pages/ServicesPage').then((mod) => ({ default: mod.ServicesPage })),
+);
+const ApprovalPage = lazy(() =>
+  import('./pages/ApprovalPage').then((mod) => ({ default: mod.ApprovalPage })),
+);
+const PortalPage = lazy(() =>
+  import('./pages/PortalPage').then((mod) => ({ default: mod.PortalPage })),
+);
+const StatusPage = lazy(() =>
+  import('./pages/StatusPage').then((mod) => ({ default: mod.StatusPage })),
+);
+const ZonesPage = lazy(() =>
+  import('./pages/ZonesPage').then((mod) => ({ default: mod.ZonesPage })),
+);
 
 const PAGE_SEO: Record<string, { title: string; description: string }> = {
   '/': {
-    title: 'Reformatec | Reformas en Madrid, Alicante y toda España',
+    title: 'Reformatec | Reformas en Madrid, Alicante, Valencia, Málaga y toda España',
     description:
-      'En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, baños y locales en Madrid, Alicante y toda España.',
+      'En Reformatec te conectamos con empresas especializadas para reformas integrales, cocinas, baños y locales en Madrid, Alicante, Valencia, Málaga y toda España.',
   },
   '/servicios': {
     title: 'Servicios de reforma | Reformatec',
@@ -87,6 +110,14 @@ const PAGE_SEO: Record<string, { title: string; description: string }> = {
     title: 'Política de Cookies | Reformatec',
     description:
       'Información clara sobre el uso actual de cookies y almacenamiento técnico local en Reformatec.',
+  },
+  '/aprobar': {
+    title: 'Aprobación online | Reformatec',
+    description: 'Revisión y firma online de documentos y encuestas de satisfacción.',
+  },
+  '/portal': {
+    title: 'Portal de colaboradores | Reformatec',
+    description: 'Acceso privado para empresas colaboradoras de Reformatec.',
   },
 };
 
@@ -194,6 +225,7 @@ export default function App() {
         title: withBrand(meta.title),
         description: withBrand(meta.description),
         path: pathname,
+        noindex: pathname === '/aprobar' || pathname === '/portal',
         breadcrumbs:
           pathname === '/'
             ? undefined
@@ -260,11 +292,15 @@ export default function App() {
     service: ServiceOption;
     budget: string;
     surfaceM2: string;
+    location?: string;
     description: string;
   }) => {
     setSelectedService(prefill.service);
     setBudgetPrefill(prefill.budget);
     setSurfaceM2Prefill(prefill.surfaceM2);
+    if (prefill.location) {
+      setLocationPrefill(prefill.location);
+    }
     setDescriptionPrefill(prefill.description);
     navigate('/contacto?origen=calculadora');
   };
@@ -328,6 +364,10 @@ export default function App() {
     pageContent = <GuidesPage onNavigate={navigate} />;
   } else if (pathname === '/estado') {
     pageContent = <StatusPage onNavigate={navigate} />;
+  } else if (pathname === '/aprobar') {
+    pageContent = <ApprovalPage onNavigate={navigate} />;
+  } else if (pathname === '/portal') {
+    pageContent = <PortalPage onNavigate={navigate} />;
   } else if (pathname === '/colaboradores') {
     pageContent = (
       <CollaboratorsPage
@@ -365,7 +405,15 @@ export default function App() {
       />
 
       <main id="contenido-principal" className="flex flex-1 flex-col">
-        {pageContent}
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center py-20 text-sm font-medium text-[#5a6470]">
+              Cargando…
+            </div>
+          }
+        >
+          {pageContent}
+        </Suspense>
       </main>
 
       <SiteFooter onNavigate={navigate} onOpenLegal={setActiveLegalDoc} />
@@ -379,6 +427,7 @@ export default function App() {
       />
 
       <CookieBanner onOpenCookiesPolicy={() => setActiveLegalDoc('cookies')} />
+      <OfflineIndicator />
     </div>
   );
 }

@@ -53,9 +53,27 @@ export interface CollaboratorRecord {
   monthlyCapacity?: string;
   hasInsurance?: boolean;
   insuranceExpiryDate?: string;
+  insuranceInsurer?: string;
+  insurancePolicyNumber?: string;
+  taxId?: string;
+  fiscalAddress?: string;
+  legalRepName?: string;
+  legalRepRole?: string;
+  legalRepId?: string;
+  verificationStatus?: 'pendiente' | 'verificado' | 'incompleto' | 'suspendido';
+  complianceJson?: string;
+  portalEnabled?: boolean;
+  avgRating?: number;
+  reviewsCount?: number;
   source?: string;
   internalNotes: string;
   defaultCommissionPercent?: number;
+  defaultFixedFee?: number;
+  customCommissionTiersJson?: string;
+  commissionEffectiveDate?: string;
+  commissionSpecialties?: string;
+  contractAccepted?: boolean;
+  contractAcceptedDate?: string;
   nextFollowUpDate?: string;
   privacyAccepted: boolean;
   status: CollaboratorStatus;
@@ -76,11 +94,27 @@ export interface CreateCollaboratorInput {
   monthlyCapacity?: string;
   hasInsurance?: boolean;
   insuranceExpiryDate?: string;
+  insuranceInsurer?: string;
+  insurancePolicyNumber?: string;
+  taxId?: string;
+  fiscalAddress?: string;
+  legalRepName?: string;
+  legalRepRole?: string;
+  legalRepId?: string;
+  verificationStatus?: 'pendiente' | 'verificado' | 'incompleto' | 'suspendido';
+  complianceJson?: string;
+  portalEnabled?: boolean;
   source?: string;
   privacyAccepted: true;
   status?: CollaboratorStatus;
   internalNotes?: string;
   defaultCommissionPercent?: number;
+  defaultFixedFee?: number;
+  customCommissionTiersJson?: string;
+  commissionEffectiveDate?: string;
+  commissionSpecialties?: string;
+  contractAccepted?: boolean;
+  contractAcceptedDate?: string;
   nextFollowUpDate?: string;
 }
 
@@ -176,6 +210,29 @@ export async function createAdminCollaborator(input: CreateCollaboratorInput): P
   ) {
     payload.defaultCommissionPercent = Math.round(input.defaultCommissionPercent * 100) / 100;
   }
+  if (
+    typeof input.defaultFixedFee === 'number' &&
+    Number.isFinite(input.defaultFixedFee) &&
+    input.defaultFixedFee >= 0 &&
+    input.defaultFixedFee <= 1000000
+  ) {
+    payload.defaultFixedFee = Math.round(input.defaultFixedFee * 100) / 100;
+  }
+  const cleanCustomTiers = (input.customCommissionTiersJson || '').trim().slice(0, 6000);
+  if (cleanCustomTiers) payload.customCommissionTiersJson = cleanCustomTiers;
+  const cleanEffective = (input.commissionEffectiveDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanEffective)) {
+    payload.commissionEffectiveDate = cleanEffective;
+  }
+  const cleanCommSpec = (input.commissionSpecialties || '').trim().slice(0, 300);
+  if (cleanCommSpec) payload.commissionSpecialties = cleanCommSpec;
+  if (typeof input.contractAccepted === 'boolean') {
+    payload.contractAccepted = input.contractAccepted;
+  }
+  const cleanContractDate = (input.contractAcceptedDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanContractDate)) {
+    payload.contractAcceptedDate = cleanContractDate;
+  }
   const cleanDate = (input.nextFollowUpDate || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
     payload.nextFollowUpDate = cleanDate;
@@ -227,12 +284,61 @@ export async function fetchAdminCollaborators(maxItems = 150): Promise<Collabora
           /^\d{4}-\d{2}-\d{2}$/.test(data.insuranceExpiryDate)
             ? data.insuranceExpiryDate
             : undefined,
+        insuranceInsurer:
+          typeof data.insuranceInsurer === 'string' ? data.insuranceInsurer : undefined,
+        insurancePolicyNumber:
+          typeof data.insurancePolicyNumber === 'string' ? data.insurancePolicyNumber : undefined,
+        taxId: typeof data.taxId === 'string' ? data.taxId : undefined,
+        fiscalAddress: typeof data.fiscalAddress === 'string' ? data.fiscalAddress : undefined,
+        legalRepName: typeof data.legalRepName === 'string' ? data.legalRepName : undefined,
+        legalRepRole: typeof data.legalRepRole === 'string' ? data.legalRepRole : undefined,
+        legalRepId: typeof data.legalRepId === 'string' ? data.legalRepId : undefined,
+        verificationStatus:
+          data.verificationStatus === 'pendiente' ||
+          data.verificationStatus === 'verificado' ||
+          data.verificationStatus === 'incompleto' ||
+          data.verificationStatus === 'suspendido'
+            ? data.verificationStatus
+            : undefined,
+        complianceJson:
+          typeof data.complianceJson === 'string' ? data.complianceJson : undefined,
+        portalEnabled: typeof data.portalEnabled === 'boolean' ? data.portalEnabled : undefined,
+        avgRating:
+          typeof data.avgRating === 'number' && Number.isFinite(data.avgRating)
+            ? data.avgRating
+            : undefined,
+        reviewsCount:
+          typeof data.reviewsCount === 'number' && Number.isInteger(data.reviewsCount)
+            ? data.reviewsCount
+            : undefined,
         source: typeof data.source === 'string' ? data.source : undefined,
         internalNotes: typeof data.internalNotes === 'string' ? data.internalNotes : '',
         defaultCommissionPercent:
           typeof data.defaultCommissionPercent === 'number' &&
           Number.isFinite(data.defaultCommissionPercent)
             ? data.defaultCommissionPercent
+            : undefined,
+        defaultFixedFee:
+          typeof data.defaultFixedFee === 'number' && Number.isFinite(data.defaultFixedFee)
+            ? data.defaultFixedFee
+            : undefined,
+        customCommissionTiersJson:
+          typeof data.customCommissionTiersJson === 'string'
+            ? data.customCommissionTiersJson
+            : undefined,
+        commissionEffectiveDate:
+          typeof data.commissionEffectiveDate === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(data.commissionEffectiveDate)
+            ? data.commissionEffectiveDate
+            : undefined,
+        commissionSpecialties:
+          typeof data.commissionSpecialties === 'string' ? data.commissionSpecialties : undefined,
+        contractAccepted:
+          typeof data.contractAccepted === 'boolean' ? data.contractAccepted : undefined,
+        contractAcceptedDate:
+          typeof data.contractAcceptedDate === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(data.contractAcceptedDate)
+            ? data.contractAcceptedDate
             : undefined,
         nextFollowUpDate:
           typeof data.nextFollowUpDate === 'string' &&
@@ -262,7 +368,25 @@ export async function updateAdminCollaborator(
     monthlyCapacity?: string | null;
     hasInsurance?: boolean | null;
     insuranceExpiryDate?: string | null;
+    insuranceInsurer?: string | null;
+    insurancePolicyNumber?: string | null;
+    taxId?: string | null;
+    fiscalAddress?: string | null;
+    legalRepName?: string | null;
+    legalRepRole?: string | null;
+    legalRepId?: string | null;
+    verificationStatus?: 'pendiente' | 'verificado' | 'incompleto' | 'suspendido' | null;
+    complianceJson?: string | null;
+    portalEnabled?: boolean | null;
+    avgRating?: number | null;
+    reviewsCount?: number | null;
     defaultCommissionPercent?: number | null;
+    defaultFixedFee?: number | null;
+    customCommissionTiersJson?: string | null;
+    commissionEffectiveDate?: string | null;
+    commissionSpecialties?: string | null;
+    contractAccepted?: boolean | null;
+    contractAcceptedDate?: string | null;
     nextFollowUpDate?: string | null;
   },
 ): Promise<void> {
@@ -301,6 +425,58 @@ export async function updateAdminCollaborator(
       payload.insuranceExpiryDate = cleanExp;
     }
   }
+  const strFieldPatch = (key: string, val: string | null | undefined, max: number) => {
+    if (val === undefined) return;
+    const clean = (val || '').trim().slice(0, max);
+    payload[key] = clean ? clean : deleteField();
+  };
+  strFieldPatch('insuranceInsurer', patch.insuranceInsurer, 120);
+  strFieldPatch('insurancePolicyNumber', patch.insurancePolicyNumber, 80);
+  strFieldPatch('taxId', patch.taxId, 40);
+  strFieldPatch('fiscalAddress', patch.fiscalAddress, 240);
+  strFieldPatch('legalRepName', patch.legalRepName, 120);
+  strFieldPatch('legalRepRole', patch.legalRepRole, 80);
+  strFieldPatch('legalRepId', patch.legalRepId, 40);
+  if (patch.verificationStatus !== undefined) {
+    if (
+      patch.verificationStatus === 'pendiente' ||
+      patch.verificationStatus === 'verificado' ||
+      patch.verificationStatus === 'incompleto' ||
+      patch.verificationStatus === 'suspendido'
+    ) {
+      payload.verificationStatus = patch.verificationStatus;
+    } else {
+      payload.verificationStatus = deleteField();
+    }
+  }
+  strFieldPatch('complianceJson', patch.complianceJson, 6000);
+  if (patch.portalEnabled !== undefined) {
+    payload.portalEnabled =
+      typeof patch.portalEnabled === 'boolean' ? patch.portalEnabled : deleteField();
+  }
+  if (patch.avgRating !== undefined) {
+    if (
+      patch.avgRating === null ||
+      !Number.isFinite(patch.avgRating) ||
+      patch.avgRating < 0 ||
+      patch.avgRating > 5
+    ) {
+      payload.avgRating = deleteField();
+    } else {
+      payload.avgRating = Math.round(patch.avgRating * 100) / 100;
+    }
+  }
+  if (patch.reviewsCount !== undefined) {
+    if (
+      patch.reviewsCount === null ||
+      !Number.isInteger(patch.reviewsCount) ||
+      patch.reviewsCount < 0
+    ) {
+      payload.reviewsCount = deleteField();
+    } else {
+      payload.reviewsCount = Math.min(patch.reviewsCount, 10000);
+    }
+  }
   if (patch.defaultCommissionPercent !== undefined) {
     if (
       patch.defaultCommissionPercent === null ||
@@ -312,6 +488,40 @@ export async function updateAdminCollaborator(
     } else {
       payload.defaultCommissionPercent = Math.round(patch.defaultCommissionPercent * 100) / 100;
     }
+  }
+  if (patch.defaultFixedFee !== undefined) {
+    if (
+      patch.defaultFixedFee === null ||
+      !Number.isFinite(patch.defaultFixedFee) ||
+      patch.defaultFixedFee < 0 ||
+      patch.defaultFixedFee > 1000000
+    ) {
+      payload.defaultFixedFee = deleteField();
+    } else {
+      payload.defaultFixedFee = Math.round(patch.defaultFixedFee * 100) / 100;
+    }
+  }
+  if (patch.customCommissionTiersJson !== undefined) {
+    const clean = (patch.customCommissionTiersJson || '').trim().slice(0, 6000);
+    payload.customCommissionTiersJson = clean ? clean : deleteField();
+  }
+  if (patch.commissionEffectiveDate !== undefined) {
+    const cleanEff = (patch.commissionEffectiveDate || '').trim();
+    payload.commissionEffectiveDate =
+      cleanEff && /^\d{4}-\d{2}-\d{2}$/.test(cleanEff) ? cleanEff : deleteField();
+  }
+  if (patch.commissionSpecialties !== undefined) {
+    const cleanSpec = (patch.commissionSpecialties || '').trim().slice(0, 300);
+    payload.commissionSpecialties = cleanSpec ? cleanSpec : deleteField();
+  }
+  if (patch.contractAccepted !== undefined) {
+    payload.contractAccepted =
+      typeof patch.contractAccepted === 'boolean' ? patch.contractAccepted : deleteField();
+  }
+  if (patch.contractAcceptedDate !== undefined) {
+    const cleanCd = (patch.contractAcceptedDate || '').trim();
+    payload.contractAcceptedDate =
+      cleanCd && /^\d{4}-\d{2}-\d{2}$/.test(cleanCd) ? cleanCd : deleteField();
   }
   if (patch.nextFollowUpDate !== undefined) {
     const cleanDate = (patch.nextFollowUpDate || '').trim();

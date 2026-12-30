@@ -338,7 +338,7 @@ export const FAQ_ITEMS = [
   {
     question: '¿En qué zonas trabajáis?',
     answer:
-      'Nuestra actividad principal se centra en la Comunidad de Madrid y Alicante, pero atendemos solicitudes de toda España. Cuando recibimos un proyecto en otra provincia, buscamos empresas colaboradoras que puedan valorarlo según la disponibilidad local.',
+      'Nuestra actividad principal se centra en la Comunidad de Madrid, Alicante, Valencia y Málaga (incluyendo Marbella y Mijas), y atendemos solicitudes de toda España. Cuando recibimos un proyecto en otra provincia, buscamos empresas colaboradoras que puedan valorarlo según la disponibilidad local.',
   },
   {
     question: '¿Con quién firmo el contrato de reforma?',
@@ -781,7 +781,7 @@ export const SEO_LANDING_PAGES: SeoLandingPage[] = [
     description:
       'Redistribución de espacios, instalaciones, revestimientos y acabados. Cuéntanos los metros aproximados, la ubicación y el estilo que buscas para orientarte desde el principio.',
     highlights: [
-      'Disponible en Madrid, Alicante y toda España según colaborador',
+      'Disponible en Madrid, Alicante, Málaga y otras provincias según colaborador',
       'Acompañamiento inicial en la búsqueda de empresa',
       'Posibilidad de adjuntar plano o fotos en la solicitud',
       'Propuesta y contrato directo con la empresa ejecutora',
@@ -806,7 +806,7 @@ export const SEO_LANDING_PAGES: SeoLandingPage[] = [
       'Renovación parcial o completa de cocina',
       'Redistribución e integración de instalaciones',
       'Enfoque práctico y sin compromiso inicial',
-      'Atención en Madrid, Alicante y otras provincias',
+      'Atención en Madrid, Alicante, Málaga y otras provincias',
     ],
     image: IMAGES.kitchen,
     imageAlt: 'Ejemplo ilustrativo de reforma de cocina moderna',
@@ -849,7 +849,7 @@ export const SEO_LANDING_PAGES: SeoLandingPage[] = [
     highlights: [
       'Adecuación de locales, tiendas y oficinas',
       'Albañilería, instalaciones, iluminación y acabados',
-      'Cobertura principal en Madrid y Alicante; valoramos toda España',
+      'Cobertura principal en Madrid, Alicante y Málaga; valoramos toda España',
       'Presupuesto directo sin compromiso',
     ],
     image: IMAGES.commercial,

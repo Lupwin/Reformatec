@@ -34,7 +34,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
     onNavigate(path);
   };
 
-  const areaLabel = siteConfig.serviceArea.trim() || 'Madrid, Alicante y toda España';
+  const areaLabel = siteConfig.serviceArea.trim() || 'Madrid, Alicante, Málaga y otras provincias';
   const madridZones = siteConfig.serviceZones.filter((z) => z.region === 'madrid');
   const levanteZones = siteConfig.serviceZones.filter((z) => z.region === 'levante');
   const malagaZones = siteConfig.serviceZones.filter((z) => z.region === 'malaga');

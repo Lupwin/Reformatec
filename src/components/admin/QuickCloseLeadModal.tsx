@@ -2,20 +2,31 @@ import { AlertTriangle, Award, Loader2, X, XCircle } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { type CollaboratorRecord } from '../../services/collaboratorsStore';
 import {
-  CLOSURE_REASON_LABELS,
   type ClosureReason,
-  COMMISSION_BILLING_TYPE_LABELS,
-  COMMISSION_BILLING_TYPE_OPTIONS,
+  CLOSURE_REASON_LABELS,
+  COLLAB_PAYMENT_METHOD_LABELS,
+  COLLAB_PAYMENT_METHOD_OPTIONS,
+  type CollabPaymentMethod,
   type CommissionBillingType,
-  computeGrossCommission,
+  computeEffectiveCommission,
+  getTodayMadridIso,
   type LeadRecord,
   updateAdminLead,
 } from '../../services/leadsStore';
+import {
+  appendAuditEntries,
+  buildCommissionSnapshot,
+  parseCommissionTermsSnapshot,
+  resolveSuggestedTerms,
+  serializeCommissionTermsSnapshot,
+} from '../../utils/commissions';
+import { useSiteConfig } from '../SiteConfigProvider';
 import { formatEur, getInsuranceStatus } from './adminUtils';
 
 interface QuickCloseLeadModalProps {
   lead: LeadRecord;
   collaborators: CollaboratorRecord[];
+  adminEmail?: string;
   onClosed: (updated: LeadRecord) => void;
   onClose: () => void;
 }
@@ -25,9 +36,15 @@ const LOST_REASONS: ClosureReason[] = ['precio', 'sin_respuesta', 'fuera_zona', 
 export function QuickCloseLeadModal({
   lead,
   collaborators,
+  adminEmail,
   onClosed,
   onClose,
 }: QuickCloseLeadModalProps) {
+  const { config: siteConfig } = useSiteConfig();
+  const existingSnapshot = useMemo(
+    () => parseCommissionTermsSnapshot(lead.commissionTermsSnapshotJson),
+    [lead.commissionTermsSnapshotJson],
+  );
   const [outcome, setOutcome] = useState<'ganada' | 'perdida'>('ganada');
   const [lostReason, setLostReason] = useState<ClosureReason>('precio');
   const [collaboratorId, setCollaboratorId] = useState<string>(lead.collaboratorId || '');
@@ -35,16 +52,33 @@ export function QuickCloseLeadModal({
   const [quoteAmount, setQuoteAmount] = useState<string>(
     lead.quoteAmount !== undefined ? String(lead.quoteAmount) : '',
   );
-  const [commissionPercent, setCommissionPercent] = useState<string>(
-    lead.commissionPercent !== undefined ? String(lead.commissionPercent) : '',
+  const [fixedFee, setFixedFee] = useState<string>(
+    existingSnapshot !== null
+      ? String(existingSnapshot.fixedFee)
+      : lead.commissionFixedAmount !== undefined
+        ? String(lead.commissionFixedAmount)
+        : '',
   );
-  const [billingType, setBillingType] = useState<CommissionBillingType>(
-    lead.commissionBillingType || 'facturable',
+  const [commissionPercent, setCommissionPercent] = useState<string>(
+    existingSnapshot !== null
+      ? String(existingSnapshot.variablePercent)
+      : lead.commissionPercent !== undefined
+        ? String(lead.commissionPercent)
+        : '',
+  );
+  const [overrideReason, setOverrideReason] = useState<string>(
+    lead.commissionOverrideReason || existingSnapshot?.overrideReason || '',
+  );
+  const [paymentMethod, setPaymentMethod] = useState<CollabPaymentMethod>(
+    lead.commissionPaymentMethod || 'transferencia',
   );
   const [invoiceNumber, setInvoiceNumber] = useState<string>(lead.invoiceNumber || '');
   const [overrideExpiredInsurance, setOverrideExpiredInsurance] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isLegacyCash = lead.commissionBillingType === 'efectivo';
+  const billingType: CommissionBillingType = isLegacyCash ? 'efectivo' : 'facturable';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -65,14 +99,50 @@ export function QuickCloseLeadModal({
 
   const selectedInsurance = selectedCollab ? getInsuranceStatus(selectedCollab) : null;
 
-  const parsedQuote = quoteAmount.trim() ? Number(quoteAmount.replace(',', '.')) : undefined;
-  const parsedPct = commissionPercent.trim()
-    ? Number(commissionPercent.replace(',', '.'))
-    : undefined;
-  const computedCommission = computeGrossCommission(
-    parsedQuote !== undefined && Number.isFinite(parsedQuote) ? parsedQuote : undefined,
-    parsedPct !== undefined && Number.isFinite(parsedPct) ? parsedPct : undefined,
+  const parsedQuote = useMemo(() => {
+    const v = Number(quoteAmount.replace(',', '.'));
+    return quoteAmount.trim() && Number.isFinite(v) && v >= 0 ? v : undefined;
+  }, [quoteAmount]);
+
+  const parsedFixed = useMemo(() => {
+    const v = Number(fixedFee.replace(',', '.'));
+    return fixedFee.trim() && Number.isFinite(v) && v >= 0 ? v : undefined;
+  }, [fixedFee]);
+
+  const parsedPct = useMemo(() => {
+    const v = Number(commissionPercent.replace(',', '.'));
+    return commissionPercent.trim() && Number.isFinite(v) && v >= 0 && v <= 100 ? v : undefined;
+  }, [commissionPercent]);
+
+  const suggested = useMemo(
+    () => resolveSuggestedTerms(parsedQuote || 0, siteConfig.commissionConfig, selectedCollab),
+    [parsedQuote, siteConfig.commissionConfig, selectedCollab],
   );
+
+  const isOverridingSuggested = useMemo(() => {
+    if (parsedFixed === undefined && parsedPct === undefined) return false;
+    const baseFixed = existingSnapshot ? existingSnapshot.fixedFee : suggested.fixedFee;
+    const basePct = existingSnapshot ? existingSnapshot.variablePercent : suggested.variablePercent;
+    const fixedDiff = parsedFixed !== undefined && Math.abs(parsedFixed - baseFixed) > 0.01;
+    const pctDiff = parsedPct !== undefined && Math.abs(parsedPct - basePct) > 0.01;
+    return fixedDiff || pctDiff;
+  }, [parsedFixed, parsedPct, existingSnapshot, suggested]);
+
+  const computedCommission = useMemo(
+    () =>
+      computeEffectiveCommission('hibrida', parsedQuote, parsedPct, parsedFixed),
+    [parsedQuote, parsedPct, parsedFixed],
+  );
+
+  const handleApplySuggested = (quoteVal?: number, collabOverride?: CollaboratorRecord) => {
+    const nextSuggested = resolveSuggestedTerms(
+      quoteVal ?? parsedQuote ?? 0,
+      siteConfig.commissionConfig,
+      collabOverride ?? selectedCollab,
+    );
+    setFixedFee(String(nextSuggested.fixedFee));
+    setCommissionPercent(String(nextSuggested.variablePercent));
+  };
 
   const handleSelectCollab = (nextId: string) => {
     setCollaboratorId(nextId);
@@ -81,8 +151,20 @@ export function QuickCloseLeadModal({
     const found = collaborators.find((c) => c.id === nextId);
     if (found) {
       setCollaboratorName(found.companyName);
-      if (!commissionPercent.trim() && found.defaultCommissionPercent !== undefined) {
-        setCommissionPercent(String(found.defaultCommissionPercent));
+      if (!existingSnapshot) {
+        handleApplySuggested(parsedQuote, found);
+      }
+    }
+  };
+
+  const handleQuoteChange = (val: string) => {
+    setQuoteAmount(val);
+    if (!existingSnapshot && val.trim()) {
+      const num = Number(val.replace(',', '.'));
+      if (Number.isFinite(num) && num >= 0) {
+        const nextSuggested = resolveSuggestedTerms(num, siteConfig.commissionConfig, selectedCollab);
+        setFixedFee(String(nextSuggested.fixedFee));
+        setCommissionPercent(String(nextSuggested.variablePercent));
       }
     }
   };
@@ -96,17 +178,46 @@ export function QuickCloseLeadModal({
       return;
     }
 
+    const today = getTodayMadridIso();
     const closureReason: ClosureReason = outcome === 'ganada' ? 'ganada' : lostReason;
-    const nextQuote =
-      outcome === 'ganada' && parsedQuote !== undefined && Number.isFinite(parsedQuote)
-        ? parsedQuote
-        : null;
-    const nextPct =
-      outcome === 'ganada' && parsedPct !== undefined && Number.isFinite(parsedPct)
-        ? parsedPct
-        : null;
+    const nextQuote = outcome === 'ganada' && parsedQuote !== undefined ? parsedQuote : null;
+    const nextFixed = outcome === 'ganada' && parsedFixed !== undefined ? parsedFixed : null;
+    const nextPct = outcome === 'ganada' && parsedPct !== undefined ? parsedPct : null;
     const nextComm =
       outcome === 'ganada' && computedCommission !== undefined ? computedCommission : null;
+
+    const snapshotObj =
+      outcome === 'ganada' && (nextFixed !== null || nextPct !== null)
+        ? buildCommissionSnapshot({
+            source: isOverridingSuggested ? 'personalizado' : suggested.source,
+            tierLabel: suggested.tierLabel,
+            baseBudget: nextQuote ?? 0,
+            fixedFee: nextFixed ?? 0,
+            variablePercent: nextPct ?? 0,
+            collaboratorId: collaboratorId || undefined,
+            collaboratorName: collaboratorName.trim() || undefined,
+            overrideReason: isOverridingSuggested ? overrideReason : undefined,
+            negotiated: suggested.negotiated,
+            lockedAt: existingSnapshot?.lockedAt || new Date().toISOString(),
+          })
+        : null;
+    const serializedSnapshot = snapshotObj ? serializeCommissionTermsSnapshot(snapshotObj) : null;
+    const nextStatus =
+      lead.commissionStatus && lead.commissionStatus !== 'pendiente'
+        ? lead.commissionStatus
+        : 'pendiente_devengo';
+
+    const nextAudit = appendAuditEntries(lead.auditLogJson, [
+      {
+        by: adminEmail || 'admin',
+        field: outcome === 'ganada' ? 'Cierre rápido (ganada)' : `Cierre rápido (${lostReason})`,
+        newValue:
+          outcome === 'ganada'
+            ? `Ppto ${nextQuote ?? 0} € · Fijo ${nextFixed ?? 0} € + ${nextPct ?? 0}%`
+            : CLOSURE_REASON_LABELS[lostReason],
+        reason: isOverridingSuggested && overrideReason.trim() ? overrideReason.trim() : undefined,
+      },
+    ]);
 
     setSaving(true);
     try {
@@ -115,16 +226,24 @@ export function QuickCloseLeadModal({
         serviceType: lead.serviceType,
         status: 'cerrado',
         closureReason,
+        auditLogJson: nextAudit,
         ...(outcome === 'ganada'
           ? {
               collaboratorId: collaboratorId || null,
               collaboratorName: collaboratorName.trim(),
+              assignedDate: lead.assignedDate || today,
+              acceptedQuoteDate: lead.acceptedQuoteDate || today,
               quoteAmount: nextQuote,
+              commissionMode: 'hibrida',
+              commissionTierLabel: suggested.tierLabel || null,
+              commissionFixedAmount: nextFixed,
               commissionPercent: nextPct,
               commissionAmount: nextComm,
               commissionBillingType: billingType,
-              commissionStatus:
-                nextComm !== null ? lead.commissionStatus || 'pendiente' : null,
+              commissionPaymentMethod: paymentMethod,
+              commissionStatus: nextComm !== null ? nextStatus : null,
+              commissionTermsSnapshotJson: serializedSnapshot,
+              commissionOverrideReason: overrideReason.trim() || null,
               invoiceNumber: invoiceNumber.trim() || null,
             }
           : {}),
@@ -134,16 +253,24 @@ export function QuickCloseLeadModal({
         ...lead,
         status: 'cerrado',
         closureReason,
+        auditLogJson: nextAudit,
         ...(outcome === 'ganada'
           ? {
               collaboratorId: collaboratorId || undefined,
               collaboratorName: collaboratorName.trim(),
+              assignedDate: lead.assignedDate || today,
+              acceptedQuoteDate: lead.acceptedQuoteDate || today,
               quoteAmount: nextQuote ?? undefined,
+              commissionMode: 'hibrida',
+              commissionTierLabel: suggested.tierLabel,
+              commissionFixedAmount: nextFixed ?? undefined,
               commissionPercent: nextPct ?? undefined,
               commissionAmount: nextComm ?? undefined,
               commissionBillingType: billingType,
-              commissionStatus:
-                nextComm !== null ? lead.commissionStatus || 'pendiente' : undefined,
+              commissionPaymentMethod: paymentMethod,
+              commissionStatus: nextComm !== null ? nextStatus : undefined,
+              commissionTermsSnapshotJson: serializedSnapshot || '',
+              commissionOverrideReason: overrideReason.trim(),
               invoiceNumber: invoiceNumber.trim(),
             }
           : {}),
@@ -255,12 +382,14 @@ export function QuickCloseLeadModal({
                         : ins.state === 'expiring'
                           ? ` [RC ${ins.daysLeft}d]`
                           : '';
+                    const rateTag =
+                      c.defaultFixedFee !== undefined || c.defaultCommissionPercent !== undefined
+                        ? ` (${c.defaultFixedFee ?? 'tramo'}€ + ${c.defaultCommissionPercent ?? 'tramo'}%)`
+                        : '';
                     return (
                       <option key={c.id} value={c.id}>
                         {c.companyName}
-                        {c.defaultCommissionPercent !== undefined
-                          ? ` (${c.defaultCommissionPercent}%)`
-                          : ''}
+                        {rateTag}
                         {tag}
                       </option>
                     );
@@ -286,23 +415,38 @@ export function QuickCloseLeadModal({
                 </div>
               )}
 
-              <div>
+              <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-[#14263D]">
-                  Presupuesto final (€)
+                  Presupuesto aceptado sin IVA (€)
                 </label>
                 <input
                   type="number"
                   min={0}
                   step="0.01"
                   value={quoteAmount}
-                  onChange={(e) => setQuoteAmount(e.target.value)}
+                  onChange={(e) => handleQuoteChange(e.target.value)}
                   className={`${inputClass} tabular-nums`}
-                  placeholder="Ej. 15000"
+                  placeholder="Ej. 8000"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#14263D]">
+                  Comisión fija única (€)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={fixedFee}
+                  onChange={(e) => setFixedFee(e.target.value)}
+                  className={`${inputClass} tabular-nums`}
+                  placeholder={String(suggested.fixedFee)}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#14263D]">
-                  Comisión (%)
+                  Comisión variable (%)
                 </label>
                 <input
                   type="number"
@@ -312,12 +456,35 @@ export function QuickCloseLeadModal({
                   value={commissionPercent}
                   onChange={(e) => setCommissionPercent(e.target.value)}
                   className={`${inputClass} tabular-nums`}
-                  placeholder="Ej. 8"
+                  placeholder={String(suggested.variablePercent)}
                 />
               </div>
 
-              <div className="sm:col-span-2 flex items-center justify-between border border-[#C69A57]/40 bg-[#faf7f1] px-3 py-2 text-xs">
-                <span className="font-semibold text-[#8a6328]">Comisión bruta estimada:</span>
+              {isOverridingSuggested && (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-[#8a6328]">
+                    Motivo del ajuste para este proyecto (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Ej. Acuerdo puntual por obra repetida..."
+                    maxLength={400}
+                    className={inputClass}
+                  />
+                </div>
+              )}
+
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 border border-[#C69A57]/40 bg-[#faf7f1] px-3 py-2 text-xs">
+                <div>
+                  <span className="font-semibold text-[#8a6328]">
+                    Comisión máx. estimada ({suggested.tierLabel}):
+                  </span>
+                  <p className="text-[10px] text-[#5a6470]">
+                    El fijo se devenga en el 1er cobro real del colaborador. Facturación obligatoria.
+                  </p>
+                </div>
                 <span className="text-base font-bold tabular-nums text-[#14263D]">
                   {computedCommission !== undefined ? formatEur(computedCommission) : '—'}
                 </span>
@@ -325,16 +492,16 @@ export function QuickCloseLeadModal({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#14263D]">
-                  Modalidad de cobro
+                  Medio de pago previsto
                 </label>
                 <select
-                  value={billingType}
-                  onChange={(e) => setBillingType(e.target.value as CommissionBillingType)}
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as CollabPaymentMethod)}
                   className={inputClass}
                 >
-                  {COMMISSION_BILLING_TYPE_OPTIONS.map((opt) => (
+                  {COLLAB_PAYMENT_METHOD_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {COMMISSION_BILLING_TYPE_LABELS[opt]}
+                      {COLLAB_PAYMENT_METHOD_LABELS[opt]}
                     </option>
                   ))}
                 </select>
@@ -351,6 +518,14 @@ export function QuickCloseLeadModal({
                   className={`${inputClass} font-mono`}
                 />
               </div>
+
+              {isLegacyCash && (
+                <div className="sm:col-span-2 border border-[#C69A57]/50 bg-[#faf7f1] px-3 py-2 text-[11px] text-[#8a6328]">
+                  <strong>Histórico heredado:</strong> este registro figuraba como «sin factura».
+                  Consúltalo con tu asesor fiscal; las nuevas comisiones se emiten siempre con
+                  factura.
+                </div>
+              )}
             </div>
           )}
 

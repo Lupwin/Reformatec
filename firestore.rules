@@ -34,11 +34,47 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'reformatec01.es@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+    }
+
+    function isActiveAdminDoc() {
+      let d = get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+      return !('active' in d) || d.active == true;
+    }
+
+    function hasAnyRole(roles) {
+      return isBootstrappedAdmin() || (hasAdminDoc() && isActiveAdminDoc() && adminRole() in roles);
+    }
+
+    function canReadAdmin() {
+      return hasAnyRole(['superadmin', 'admin', 'gestor', 'facturacion', 'lectura']);
+    }
+
+    function canEditOps() {
+      return hasAnyRole(['superadmin', 'admin', 'gestor']);
+    }
+
+    function canManageBilling() {
+      return hasAnyRole(['superadmin', 'admin', 'facturacion']);
+    }
+
+    function canManageConfig() {
+      return hasAnyRole(['superadmin', 'admin']);
+    }
+
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'reformatec01.es@gmail.com'
-        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return hasAnyRole(['superadmin', 'admin', 'gestor', 'facturacion']);
     }
 
     function isValidEmail(val) {
@@ -213,7 +249,28 @@ service cloud.firestore {
           'commissionBillingType',
           'quoteAddonsJson',
           'commissionPaymentsJson',
+          'assignedDate',
+          'acceptedQuoteDate',
+          'quoteVersionsJson',
+          'commissionMode',
+          'commissionTierLabel',
+          'commissionFixedAmount',
+          'collabPaymentsJson',
+          'incidentsJson',
+          'acquisitionCost',
+          'commissionTermsSnapshotJson',
+          'commissionOverrideReason',
+          'commissionPaymentMethod',
+          'auditLogJson',
+          'clientAccountId',
+          'propertyId',
+          'propertyLabel',
+          'projectRolesJson',
           'source',
+          'milestonesJson',
+          'latestSurveyRating',
+          'latestSurveyComment',
+          'portalSyncedAt',
           'createdAt',
           'updatedAt'
         ])
@@ -235,7 +292,7 @@ service cloud.firestore {
             && data.commissionAmount <= 10000000))
         && (!('commissionStatus' in data)
           || (data.commissionStatus is string
-            && data.commissionStatus in ['pendiente', 'facturada', 'cobrada']))
+            && data.commissionStatus in ['pendiente', 'pendiente_devengo', 'devengada', 'facturada', 'cobrada']))
         && (!('commissionPaidDate' in data) || isValidIsoDate(data.commissionPaidDate))
         && (!('nextFollowUpDate' in data) || isValidIsoDate(data.nextFollowUpDate))
         && (!('sentCollaborators' in data)
@@ -252,10 +309,54 @@ service cloud.firestore {
           || (data.commissionBillingType is string
             && data.commissionBillingType in ['facturable', 'efectivo']))
         && (!('quoteAddonsJson' in data)
-          || (data.quoteAddonsJson is string && data.quoteAddonsJson.size() <= 8000))
+          || (data.quoteAddonsJson is string && data.quoteAddonsJson.size() <= 16000))
         && (!('commissionPaymentsJson' in data)
           || (data.commissionPaymentsJson is string && data.commissionPaymentsJson.size() <= 12000))
+        && (!('assignedDate' in data) || isValidIsoDate(data.assignedDate))
+        && (!('acceptedQuoteDate' in data) || isValidIsoDate(data.acceptedQuoteDate))
+        && (!('quoteVersionsJson' in data)
+          || (data.quoteVersionsJson is string && data.quoteVersionsJson.size() <= 8000))
+        && (!('commissionMode' in data)
+          || (data.commissionMode is string
+            && data.commissionMode in ['hibrida', 'porcentaje', 'fijo', 'tramo']))
+        && (!('commissionTierLabel' in data)
+          || (data.commissionTierLabel is string && data.commissionTierLabel.size() <= 120))
+        && (!('commissionFixedAmount' in data)
+          || ((data.commissionFixedAmount is int || data.commissionFixedAmount is float)
+            && data.commissionFixedAmount >= 0
+            && data.commissionFixedAmount <= 10000000))
+        && (!('collabPaymentsJson' in data)
+          || (data.collabPaymentsJson is string && data.collabPaymentsJson.size() <= 12000))
+        && (!('incidentsJson' in data)
+          || (data.incidentsJson is string && data.incidentsJson.size() <= 8000))
+        && (!('acquisitionCost' in data)
+          || ((data.acquisitionCost is int || data.acquisitionCost is float)
+            && data.acquisitionCost >= 0
+            && data.acquisitionCost <= 1000000))
+        && (!('commissionTermsSnapshotJson' in data)
+          || (data.commissionTermsSnapshotJson is string && data.commissionTermsSnapshotJson.size() <= 4000))
+        && (!('commissionOverrideReason' in data)
+          || (data.commissionOverrideReason is string && data.commissionOverrideReason.size() <= 400))
+        && (!('commissionPaymentMethod' in data)
+          || (data.commissionPaymentMethod is string
+            && data.commissionPaymentMethod in ['transferencia', 'tarjeta', 'efectivo', 'bizum', 'otro']))
+        && (!('auditLogJson' in data)
+          || (data.auditLogJson is string && data.auditLogJson.size() <= 16000))
+        && (!('clientAccountId' in data) || isValidId(data.clientAccountId))
+        && (!('propertyId' in data) || isValidId(data.propertyId))
+        && (!('propertyLabel' in data)
+          || (data.propertyLabel is string && data.propertyLabel.size() <= 200))
+        && (!('projectRolesJson' in data)
+          || (data.projectRolesJson is string && data.projectRolesJson.size() <= 4000))
         && (!('source' in data) || (data.source is string && data.source.size() <= 160))
+        && (!('milestonesJson' in data) || (data.milestonesJson is string && data.milestonesJson.size() <= 12000))
+        && (!('latestSurveyRating' in data)
+          || ((data.latestSurveyRating is int || data.latestSurveyRating is float)
+            && data.latestSurveyRating >= 1
+            && data.latestSurveyRating <= 5))
+        && (!('latestSurveyComment' in data)
+          || (data.latestSurveyComment is string && data.latestSurveyComment.size() <= 1000))
+        && (!('portalSyncedAt' in data) || (data.portalSyncedAt is string && data.portalSyncedAt.size() <= 40))
         && data.updatedAt == request.time;
     }
 
@@ -386,9 +487,27 @@ service cloud.firestore {
           'monthlyCapacity',
           'hasInsurance',
           'insuranceExpiryDate',
+          'insuranceInsurer',
+          'insurancePolicyNumber',
+          'taxId',
+          'fiscalAddress',
+          'legalRepName',
+          'legalRepRole',
+          'legalRepId',
+          'verificationStatus',
+          'complianceJson',
+          'portalEnabled',
+          'avgRating',
+          'reviewsCount',
           'source',
           'internalNotes',
           'defaultCommissionPercent',
+          'defaultFixedFee',
+          'customCommissionTiersJson',
+          'commissionEffectiveDate',
+          'commissionSpecialties',
+          'contractAccepted',
+          'contractAcceptedDate',
           'nextFollowUpDate',
           'privacyAccepted',
           'status',
@@ -397,11 +516,36 @@ service cloud.firestore {
         ])
         && isValidCollaboratorCore(data)
         && (!('insuranceExpiryDate' in data) || isValidIsoDate(data.insuranceExpiryDate))
+        && (!('insuranceInsurer' in data) || (data.insuranceInsurer is string && data.insuranceInsurer.size() <= 120))
+        && (!('insurancePolicyNumber' in data) || (data.insurancePolicyNumber is string && data.insurancePolicyNumber.size() <= 80))
+        && (!('taxId' in data) || (data.taxId is string && data.taxId.size() <= 40))
+        && (!('fiscalAddress' in data) || (data.fiscalAddress is string && data.fiscalAddress.size() <= 240))
+        && (!('legalRepName' in data) || (data.legalRepName is string && data.legalRepName.size() <= 120))
+        && (!('legalRepRole' in data) || (data.legalRepRole is string && data.legalRepRole.size() <= 80))
+        && (!('legalRepId' in data) || (data.legalRepId is string && data.legalRepId.size() <= 40))
+        && (!('verificationStatus' in data) || (data.verificationStatus is string && data.verificationStatus in ['pendiente', 'verificado', 'incompleto', 'suspendido']))
+        && (!('complianceJson' in data) || (data.complianceJson is string && data.complianceJson.size() <= 6000))
+        && (!('portalEnabled' in data) || data.portalEnabled is bool)
+        && (!('avgRating' in data)
+          || ((data.avgRating is int || data.avgRating is float) && data.avgRating >= 0 && data.avgRating <= 5))
+        && (!('reviewsCount' in data)
+          || (data.reviewsCount is int && data.reviewsCount >= 0 && data.reviewsCount <= 10000))
         && (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 4000))
         && (!('defaultCommissionPercent' in data)
           || ((data.defaultCommissionPercent is int || data.defaultCommissionPercent is float)
             && data.defaultCommissionPercent >= 0
             && data.defaultCommissionPercent <= 100))
+        && (!('defaultFixedFee' in data)
+          || ((data.defaultFixedFee is int || data.defaultFixedFee is float)
+            && data.defaultFixedFee >= 0
+            && data.defaultFixedFee <= 1000000))
+        && (!('customCommissionTiersJson' in data)
+          || (data.customCommissionTiersJson is string && data.customCommissionTiersJson.size() <= 6000))
+        && (!('commissionEffectiveDate' in data) || isValidIsoDate(data.commissionEffectiveDate))
+        && (!('commissionSpecialties' in data)
+          || (data.commissionSpecialties is string && data.commissionSpecialties.size() <= 300))
+        && (!('contractAccepted' in data) || data.contractAccepted is bool)
+        && (!('contractAcceptedDate' in data) || isValidIsoDate(data.contractAcceptedDate))
         && (!('nextFollowUpDate' in data) || isValidIsoDate(data.nextFollowUpDate))
         && data.updatedAt == request.time;
     }
@@ -415,7 +559,17 @@ service cloud.firestore {
 
     function isValidLeadStatusData(data, referenceId) {
       return data.keys().hasAll(['referenceId', 'serviceType', 'status', 'updatedAt'])
-        && data.keys().hasOnly(['referenceId', 'serviceType', 'status', 'updatedAt'])
+        && data.keys().hasOnly([
+          'referenceId',
+          'serviceType',
+          'status',
+          'updatedAt',
+          'progressPercent',
+          'approvedAddonsCount',
+          'pendingAddonsCount',
+          'publicNote',
+          'milestonesJson'
+        ])
         && data.referenceId == referenceId
         && isValidReferenceId(data.referenceId)
         && (data.serviceType is string
@@ -429,6 +583,16 @@ service cloud.firestore {
           ])
         && (data.status is string
           && data.status in ['nuevo', 'buscando_colaborador', 'presupuestado', 'cerrado'])
+        && (!('progressPercent' in data)
+          || (data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100))
+        && (!('approvedAddonsCount' in data)
+          || (data.approvedAddonsCount is int && data.approvedAddonsCount >= 0 && data.approvedAddonsCount <= 100))
+        && (!('pendingAddonsCount' in data)
+          || (data.pendingAddonsCount is int && data.pendingAddonsCount >= 0 && data.pendingAddonsCount <= 100))
+        && (!('publicNote' in data)
+          || (data.publicNote is string && data.publicNote.size() <= 300))
+        && (!('milestonesJson' in data)
+          || (data.milestonesJson is string && data.milestonesJson.size() <= 4000))
         && data.updatedAt == request.time;
     }
 
@@ -440,18 +604,21 @@ service cloud.firestore {
 
     function isValidAdminUser(data) {
       return data.keys().hasAll(['email', 'role', 'createdAt'])
-        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'displayName', 'active', 'createdAt', 'updatedAt'])
         && isValidEmail(data.email)
-        && data.role == 'admin'
-        && data.createdAt is timestamp;
+        && (data.role is string && data.role in ['superadmin', 'admin', 'gestor', 'facturacion', 'lectura'])
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('active' in data) || data.active is bool)
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     // ------------------------------------------------------------------
     // /leads/{leadId} — STRICT PII ISOLATION
     // ------------------------------------------------------------------
     match /leads/{leadId} {
-      allow get: if isValidId(leadId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(leadId) && canReadAdmin();
+      allow list: if canReadAdmin();
 
       allow create: if isValidId(leadId)
         && isValidLeadCreate(incoming())
@@ -459,42 +626,74 @@ service cloud.firestore {
 
       allow update: if isValidId(leadId)
         && isValidLeadUpdate(incoming())
-        && isAdmin()
         && incoming().referenceId == existing().referenceId
         && incoming().sequenceNumber == existing().sequenceNumber
         && incoming().year == existing().year
         && incoming().privacyAccepted == existing().privacyAccepted
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'serviceType',
-          'location',
-          'surfaceM2',
-          'timeline',
-          'budget',
-          'description',
-          'name',
-          'phone',
-          'email',
-          'status',
-          'notes',
-          'collaboratorName',
-          'collaboratorId',
-          'quoteAmount',
-          'commissionPercent',
-          'commissionAmount',
-          'commissionStatus',
-          'commissionPaidDate',
-          'invoiceNumber',
-          'commissionBillingType',
-          'quoteAddonsJson',
-          'commissionPaymentsJson',
-          'closureReason',
-          'nextFollowUpDate',
-          'sentCollaborators',
-          'updatedAt'
-        ]);
+        && (
+          (canEditOps() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'serviceType',
+            'location',
+            'surfaceM2',
+            'timeline',
+            'budget',
+            'description',
+            'name',
+            'phone',
+            'email',
+            'status',
+            'notes',
+            'collaboratorName',
+            'collaboratorId',
+            'quoteAmount',
+            'commissionPercent',
+            'commissionAmount',
+            'commissionStatus',
+            'commissionPaidDate',
+            'invoiceNumber',
+            'commissionBillingType',
+            'quoteAddonsJson',
+            'commissionPaymentsJson',
+            'assignedDate',
+            'acceptedQuoteDate',
+            'quoteVersionsJson',
+            'commissionMode',
+            'commissionTierLabel',
+            'commissionFixedAmount',
+            'collabPaymentsJson',
+            'incidentsJson',
+            'acquisitionCost',
+            'commissionTermsSnapshotJson',
+            'commissionOverrideReason',
+            'commissionPaymentMethod',
+            'auditLogJson',
+            'clientAccountId',
+            'propertyId',
+            'propertyLabel',
+            'projectRolesJson',
+            'closureReason',
+            'nextFollowUpDate',
+            'sentCollaborators',
+            'milestonesJson',
+            'latestSurveyRating',
+            'latestSurveyComment',
+            'portalSyncedAt',
+            'updatedAt'
+          ]))
+          || (canManageBilling() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'commissionStatus',
+            'commissionPaidDate',
+            'invoiceNumber',
+            'commissionBillingType',
+            'commissionPaymentsJson',
+            'commissionPaymentMethod',
+            'auditLogJson',
+            'updatedAt'
+          ]))
+        );
 
-      allow delete: if isValidId(leadId) && isAdmin();
+      allow delete: if isValidId(leadId) && canManageConfig();
     }
 
     // ------------------------------------------------------------------
@@ -545,17 +744,17 @@ service cloud.firestore {
     // Public companies can submit their profile; only admins read/manage.
     // ------------------------------------------------------------------
     match /collaborators/{collabId} {
-      allow get: if isValidId(collabId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(collabId) && canReadAdmin();
+      allow list: if canReadAdmin();
 
       allow create: if isValidId(collabId) && (
         isValidCollaboratorPublicCreate(incoming())
-        || (isAdmin() && isValidCollaboratorAdminWrite(incoming()) && incoming().createdAt == request.time)
+        || (canEditOps() && isValidCollaboratorAdminWrite(incoming()) && incoming().createdAt == request.time)
       );
 
       allow update: if isValidId(collabId)
         && isValidCollaboratorAdminWrite(incoming())
-        && isAdmin()
+        && canEditOps()
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'companyName',
@@ -570,14 +769,32 @@ service cloud.firestore {
           'monthlyCapacity',
           'hasInsurance',
           'insuranceExpiryDate',
+          'insuranceInsurer',
+          'insurancePolicyNumber',
+          'taxId',
+          'fiscalAddress',
+          'legalRepName',
+          'legalRepRole',
+          'legalRepId',
+          'verificationStatus',
+          'complianceJson',
+          'portalEnabled',
+          'avgRating',
+          'reviewsCount',
           'internalNotes',
           'defaultCommissionPercent',
+          'defaultFixedFee',
+          'customCommissionTiersJson',
+          'commissionEffectiveDate',
+          'commissionSpecialties',
+          'contractAccepted',
+          'contractAcceptedDate',
           'nextFollowUpDate',
           'status',
           'updatedAt'
         ]);
 
-      allow delete: if isValidId(collabId) && isAdmin();
+      allow delete: if isValidId(collabId) && canManageConfig();
     }
 
     // ------------------------------------------------------------------
@@ -591,17 +808,26 @@ service cloud.firestore {
       allow create: if isValidReferenceId(referenceId)
         && isValidLeadStatusData(incoming(), referenceId)
         && (
-          isAdmin()
+          canEditOps()
           || (incoming().status == 'nuevo' && isCounterUpdatedForReference(referenceId))
         );
 
       allow update: if isValidReferenceId(referenceId)
         && isValidLeadStatusData(incoming(), referenceId)
-        && isAdmin()
+        && canEditOps()
         && incoming().referenceId == existing().referenceId
-        && incoming().diff(existing()).affectedKeys().hasOnly(['serviceType', 'status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'serviceType',
+          'status',
+          'updatedAt',
+          'progressPercent',
+          'approvedAddonsCount',
+          'pendingAddonsCount',
+          'publicNote',
+          'milestonesJson'
+        ]);
 
-      allow delete: if isValidReferenceId(referenceId) && isAdmin();
+      allow delete: if isValidReferenceId(referenceId) && canManageConfig();
     }
 
     // ------------------------------------------------------------------
@@ -610,21 +836,26 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isValidId(adminId)
         && isVerifiedUser()
-        && (request.auth.uid == adminId || isAdmin());
-      allow list: if isAdmin();
+        && (request.auth.uid == adminId || canReadAdmin());
+      allow list: if canReadAdmin();
 
       allow create: if isValidId(adminId)
         && isValidAdminUser(incoming())
-        && isAdmin()
+        && canManageConfig()
+        && (incoming().role != 'superadmin' || hasAnyRole(['superadmin']))
         && incoming().createdAt == request.time;
 
       allow update: if isValidId(adminId)
         && isValidAdminUser(incoming())
-        && isAdmin()
+        && canManageConfig()
+        && (existing().role != 'superadmin' || hasAnyRole(['superadmin']))
+        && (incoming().role != 'superadmin' || hasAnyRole(['superadmin']))
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'displayName', 'active', 'updatedAt']);
 
-      allow delete: if isValidId(adminId) && isAdmin();
+      allow delete: if isValidId(adminId)
+        && canManageConfig()
+        && (existing().role != 'superadmin' || hasAnyRole(['superadmin']));
     }
 
     function isValidHexColor(val) {
@@ -675,13 +906,21 @@ service cloud.firestore {
           'legalOwnerId',
           'legalOwnerAddress',
           'legalOwnerCity',
+          'legalRepName',
+          'legalRepRole',
+          'legalRepId',
+          'legalFiscalAddress',
+          'legalRegistryData',
+          'legalBillingEmail',
           'showCollaborators',
           'showCalculator',
           'showStatusLookup',
           'showWhatsApp',
           'calculatorRatesJson',
+          'calculatorConfigJson',
           'serviceZonesJson',
           'trackingConfigJson',
+          'commissionConfigJson',
           'updatedAt'
         ])
         && (data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80)
@@ -727,16 +966,32 @@ service cloud.firestore {
           || (data.legalOwnerAddress is string && data.legalOwnerAddress.size() <= 240))
         && (!('legalOwnerCity' in data)
           || (data.legalOwnerCity is string && data.legalOwnerCity.size() <= 120))
+        && (!('legalRepName' in data)
+          || (data.legalRepName is string && data.legalRepName.size() <= 120))
+        && (!('legalRepRole' in data)
+          || (data.legalRepRole is string && data.legalRepRole.size() <= 80))
+        && (!('legalRepId' in data)
+          || (data.legalRepId is string && data.legalRepId.size() <= 40))
+        && (!('legalFiscalAddress' in data)
+          || (data.legalFiscalAddress is string && data.legalFiscalAddress.size() <= 240))
+        && (!('legalRegistryData' in data)
+          || (data.legalRegistryData is string && data.legalRegistryData.size() <= 240))
+        && (!('legalBillingEmail' in data)
+          || (data.legalBillingEmail == '' || isValidEmail(data.legalBillingEmail)))
         && (!('showCollaborators' in data) || data.showCollaborators is bool)
         && (!('showCalculator' in data) || data.showCalculator is bool)
         && (!('showStatusLookup' in data) || data.showStatusLookup is bool)
         && (!('showWhatsApp' in data) || data.showWhatsApp is bool)
         && (!('calculatorRatesJson' in data)
           || (data.calculatorRatesJson is string && data.calculatorRatesJson.size() <= 4000))
+        && (!('calculatorConfigJson' in data)
+          || (data.calculatorConfigJson is string && data.calculatorConfigJson.size() <= 12000))
         && (!('serviceZonesJson' in data)
           || (data.serviceZonesJson is string && data.serviceZonesJson.size() <= 8000))
         && (!('trackingConfigJson' in data)
           || (data.trackingConfigJson is string && data.trackingConfigJson.size() <= 1000))
+        && (!('commissionConfigJson' in data)
+          || (data.commissionConfigJson is string && data.commissionConfigJson.size() <= 8000))
         && data.updatedAt == request.time;
     }
 
@@ -745,13 +1000,1005 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /siteConfig/{configId} {
       allow get: if configId == 'public';
-      allow list: if isAdmin();
+      allow list: if canReadAdmin();
 
       allow create, update: if configId == 'public'
-        && isAdmin()
+        && canManageConfig()
         && isValidSiteConfig(incoming());
 
-      allow delete: if configId == 'public' && isAdmin();
+      allow delete: if configId == 'public' && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers for Contracts & Commercial Protections (Admin-only)
+    // ------------------------------------------------------------------
+    function isValidContractType(t) {
+      return t is string && t in [
+        'contrato_marco',
+        'acuerdo_proyecto',
+        'condiciones_cliente',
+        'plantilla_ejecucion'
+      ];
+    }
+
+    function isValidContractStatus(s) {
+      return s is string && s in [
+        'borrador',
+        'pendiente_revision',
+        'aprobado_internamente',
+        'enviado',
+        'pendiente_firma',
+        'firmado_parcial',
+        'firmado_total',
+        'activo',
+        'proximo_vencer',
+        'vencido',
+        'renovado',
+        'suspendido',
+        'rescindido',
+        'anulado'
+      ];
+    }
+
+    function isValidProtectionStatus(s) {
+      return s is string && s in [
+        'activa',
+        'proxima_vencer',
+        'vencida',
+        'excluida_preexistente',
+        'incidencia'
+      ];
+    }
+
+    function isValidContractTemplate(data) {
+      return data.keys().hasAll([
+          'code',
+          'name',
+          'type',
+          'version',
+          'active',
+          'requiresLegalReview',
+          'body',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'name',
+          'type',
+          'version',
+          'active',
+          'requiresLegalReview',
+          'legalWarning',
+          'body',
+          'optionalClausesJson',
+          'changeLog',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.code is string && data.code.size() >= 2 && data.code.size() <= 40)
+        && (data.name is string && data.name.size() >= 2 && data.name.size() <= 160)
+        && isValidContractType(data.type)
+        && (data.version is string && data.version.size() >= 1 && data.version.size() <= 24)
+        && data.active is bool
+        && data.requiresLegalReview is bool
+        && (!('legalWarning' in data) || (data.legalWarning is string && data.legalWarning.size() <= 600))
+        && (data.body is string && data.body.size() >= 10 && data.body.size() <= 45000)
+        && (!('optionalClausesJson' in data) || (data.optionalClausesJson is string && data.optionalClausesJson.size() <= 12000))
+        && (!('changeLog' in data) || (data.changeLog is string && data.changeLog.size() <= 1200))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidContract(data) {
+      return data.keys().hasAll([
+          'contractNumber',
+          'title',
+          'type',
+          'status',
+          'templateCode',
+          'templateVersion',
+          'requiresLegalReview',
+          'issueDate',
+          'autoRenew',
+          'renderedContent',
+          'contentHash',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'contractNumber',
+          'title',
+          'type',
+          'status',
+          'templateId',
+          'templateCode',
+          'templateVersion',
+          'requiresLegalReview',
+          'collaboratorId',
+          'collaboratorName',
+          'leadId',
+          'leadReference',
+          'clientGroupKey',
+          'clientName',
+          'clientEmail',
+          'clientPhone',
+          'issueDate',
+          'validFrom',
+          'validUntil',
+          'autoRenew',
+          'sentAt',
+          'sentChannel',
+          'renderedContent',
+          'particularClauses',
+          'selectedOptionalClauseIdsJson',
+          'contentHash',
+          'commercialSnapshotJson',
+          'signaturesJson',
+          'externalSignedDocRef',
+          'externalSignedDocNote',
+          'auditLogJson',
+          'notes',
+          'renewedFromContractId',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.contractNumber is string && data.contractNumber.matches('^CT-[0-9]{4}-[0-9]{4,6}$'))
+        && (data.title is string && data.title.size() >= 2 && data.title.size() <= 200)
+        && isValidContractType(data.type)
+        && isValidContractStatus(data.status)
+        && (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 120))
+        && (data.templateCode is string && data.templateCode.size() >= 1 && data.templateCode.size() <= 40)
+        && (data.templateVersion is string && data.templateVersion.size() >= 1 && data.templateVersion.size() <= 24)
+        && data.requiresLegalReview is bool
+        && (!('collaboratorId' in data) || (data.collaboratorId is string && data.collaboratorId.size() <= 120))
+        && (!('collaboratorName' in data) || (data.collaboratorName is string && data.collaboratorName.size() <= 160))
+        && (!('leadId' in data) || (data.leadId is string && data.leadId.size() <= 120))
+        && (!('leadReference' in data) || (data.leadReference is string && data.leadReference.size() <= 30))
+        && (!('clientGroupKey' in data) || (data.clientGroupKey is string && data.clientGroupKey.size() <= 200))
+        && (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 160))
+        && (!('clientEmail' in data) || (data.clientEmail == '' || isValidEmail(data.clientEmail)))
+        && (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 40))
+        && isValidIsoDate(data.issueDate)
+        && (!('validFrom' in data) || isValidIsoDate(data.validFrom))
+        && (!('validUntil' in data) || isValidIsoDate(data.validUntil))
+        && data.autoRenew is bool
+        && (!('sentAt' in data) || (data.sentAt is string && data.sentAt.size() <= 40))
+        && (!('sentChannel' in data) || (data.sentChannel is string && data.sentChannel in ['email', 'whatsapp', 'manual']))
+        && (data.renderedContent is string && data.renderedContent.size() >= 10 && data.renderedContent.size() <= 60000)
+        && (!('particularClauses' in data) || (data.particularClauses is string && data.particularClauses.size() <= 6000))
+        && (!('selectedOptionalClauseIdsJson' in data) || (data.selectedOptionalClauseIdsJson is string && data.selectedOptionalClauseIdsJson.size() <= 1000))
+        && (data.contentHash is string && data.contentHash.size() >= 16 && data.contentHash.size() <= 128)
+        && (!('commercialSnapshotJson' in data) || (data.commercialSnapshotJson is string && data.commercialSnapshotJson.size() <= 8000))
+        && (!('signaturesJson' in data) || (data.signaturesJson is string && data.signaturesJson.size() <= 16000))
+        && (!('externalSignedDocRef' in data) || (data.externalSignedDocRef is string && data.externalSignedDocRef.size() <= 240))
+        && (!('externalSignedDocNote' in data) || (data.externalSignedDocNote is string && data.externalSignedDocNote.size() <= 600))
+        && (!('auditLogJson' in data) || (data.auditLogJson is string && data.auditLogJson.size() <= 20000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000))
+        && (!('renewedFromContractId' in data) || (data.renewedFromContractId is string && data.renewedFromContractId.size() <= 120))
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCommercialProtection(data) {
+      return data.keys().hasAll([
+          'protectionNumber',
+          'status',
+          'scopeType',
+          'clientName',
+          'collaboratorName',
+          'presentationDate',
+          'endDate',
+          'durationMonths',
+          'zoneOrProperty',
+          'serviceSpecialty',
+          'presentationEvidence',
+          'preexistingDeclared',
+          'commissionSnapshotText',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'protectionNumber',
+          'status',
+          'scopeType',
+          'b2bScopeDetail',
+          'clientGroupKey',
+          'clientName',
+          'clientContact',
+          'collaboratorId',
+          'collaboratorName',
+          'leadId',
+          'leadReference',
+          'contractId',
+          'contractNumber',
+          'presentationDate',
+          'endDate',
+          'durationMonths',
+          'zoneOrProperty',
+          'serviceSpecialty',
+          'presentationEvidence',
+          'preexistingDeclared',
+          'preexistingNote',
+          'commissionSnapshotText',
+          'linkedProjectsJson',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.protectionNumber is string && data.protectionNumber.matches('^PR-[0-9]{4}-[0-9]{4,6}$'))
+        && isValidProtectionStatus(data.status)
+        && (data.scopeType is string && data.scopeType in ['particular', 'b2b_cuenta'])
+        && (!('b2bScopeDetail' in data) || (data.b2bScopeDetail is string && data.b2bScopeDetail.size() <= 600))
+        && (!('clientGroupKey' in data) || (data.clientGroupKey is string && data.clientGroupKey.size() <= 200))
+        && (data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160)
+        && (!('clientContact' in data) || (data.clientContact is string && data.clientContact.size() <= 200))
+        && (!('collaboratorId' in data) || (data.collaboratorId is string && data.collaboratorId.size() <= 120))
+        && (data.collaboratorName is string && data.collaboratorName.size() >= 1 && data.collaboratorName.size() <= 160)
+        && (!('leadId' in data) || (data.leadId is string && data.leadId.size() <= 120))
+        && (!('leadReference' in data) || (data.leadReference is string && data.leadReference.size() <= 30))
+        && (!('contractId' in data) || (data.contractId is string && data.contractId.size() <= 120))
+        && (!('contractNumber' in data) || (data.contractNumber is string && data.contractNumber.size() <= 30))
+        && isValidIsoDate(data.presentationDate)
+        && isValidIsoDate(data.endDate)
+        && (data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 60)
+        && (data.zoneOrProperty is string && data.zoneOrProperty.size() <= 240)
+        && (data.serviceSpecialty is string && data.serviceSpecialty.size() <= 240)
+        && (data.presentationEvidence is string && data.presentationEvidence.size() <= 1000)
+        && data.preexistingDeclared is bool
+        && (!('preexistingNote' in data) || (data.preexistingNote is string && data.preexistingNote.size() <= 800))
+        && (data.commissionSnapshotText is string && data.commissionSnapshotText.size() <= 600)
+        && (!('linkedProjectsJson' in data) || (data.linkedProjectsJson is string && data.linkedProjectsJson.size() <= 12000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 3000))
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // /contractTemplates/{templateId} — Admin-only contract templates
+    // ------------------------------------------------------------------
+    match /contractTemplates/{templateId} {
+      allow get, list: if canReadAdmin();
+
+      allow create: if isValidId(templateId)
+        && canEditOps()
+        && isValidContractTemplate(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(templateId)
+        && canEditOps()
+        && isValidContractTemplate(incoming())
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(templateId) && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // /contracts/{contractId} — Admin-only contractual dossiers
+    // ------------------------------------------------------------------
+    match /contracts/{contractId} {
+      allow get, list: if canReadAdmin();
+
+      allow create: if isValidId(contractId)
+        && canEditOps()
+        && isValidContract(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(contractId)
+        && canEditOps()
+        && isValidContract(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().contractNumber == existing().contractNumber;
+
+      allow delete: if isValidId(contractId) && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // /commercialProtections/{protectionId} — Admin-only 12m protections
+    // ------------------------------------------------------------------
+    match /commercialProtections/{protectionId} {
+      allow get, list: if canReadAdmin();
+
+      allow create: if isValidId(protectionId)
+        && canEditOps()
+        && isValidCommercialProtection(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(protectionId)
+        && canEditOps()
+        && isValidCommercialProtection(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().protectionNumber == existing().protectionNumber;
+
+      allow delete: if isValidId(protectionId) && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers & Collections for Client Accounts & Properties (Admin-only)
+    // ------------------------------------------------------------------
+    function isValidClientAccount(data) {
+      return data.keys().hasAll([
+          'accountNumber',
+          'accountType',
+          'displayName',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'accountNumber',
+          'accountType',
+          'displayName',
+          'legalName',
+          'taxId',
+          'billingAddress',
+          'primaryEmail',
+          'primaryPhone',
+          'location',
+          'clientGroupKey',
+          'contactsJson',
+          'preferredCollaboratorsJson',
+          'notes',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.accountNumber is string && data.accountNumber.matches('^CL-[0-9]{4}-[0-9]{4,6}$'))
+        && (data.accountType is string && data.accountType in [
+          'particular',
+          'inmobiliaria',
+          'administrador_fincas',
+          'comunidad_propietarios',
+          'empresa',
+          'inversor'
+        ])
+        && (data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 160)
+        && (!('legalName' in data) || (data.legalName is string && data.legalName.size() <= 200))
+        && (!('taxId' in data) || (data.taxId is string && data.taxId.size() <= 40))
+        && (!('billingAddress' in data) || (data.billingAddress is string && data.billingAddress.size() <= 280))
+        && (!('primaryEmail' in data) || (data.primaryEmail == '' || isValidEmail(data.primaryEmail)))
+        && (!('primaryPhone' in data) || (data.primaryPhone is string && data.primaryPhone.size() <= 30))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 160))
+        && (!('clientGroupKey' in data) || (data.clientGroupKey is string && data.clientGroupKey.size() <= 200))
+        && (!('contactsJson' in data) || (data.contactsJson is string && data.contactsJson.size() <= 12000))
+        && (!('preferredCollaboratorsJson' in data) || (data.preferredCollaboratorsJson is string && data.preferredCollaboratorsJson.size() <= 4000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000))
+        && (data.status is string && data.status in ['activa', 'potencial', 'inactiva'])
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+          'propertyCode',
+          'label',
+          'propertyType',
+          'city',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'propertyCode',
+          'label',
+          'propertyType',
+          'address',
+          'city',
+          'province',
+          'postalCode',
+          'cadastralRef',
+          'surfaceM2',
+          'clientAccountId',
+          'clientGroupKey',
+          'clientName',
+          'ownerName',
+          'ownerContact',
+          'accessNotes',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.propertyCode is string && data.propertyCode.matches('^IN-[0-9]{4}-[0-9]{4,6}$'))
+        && (data.label is string && data.label.size() >= 2 && data.label.size() <= 160)
+        && (data.propertyType is string && data.propertyType in [
+          'vivienda',
+          'apartamento',
+          'local',
+          'oficina',
+          'nave',
+          'edificio',
+          'comunidad',
+          'otro'
+        ])
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (data.city is string && data.city.size() >= 2 && data.city.size() <= 120)
+        && (!('province' in data) || (data.province is string && data.province.size() <= 120))
+        && (!('postalCode' in data) || (data.postalCode is string && data.postalCode.size() <= 20))
+        && (!('cadastralRef' in data) || (data.cadastralRef is string && data.cadastralRef.size() <= 60))
+        && (!('surfaceM2' in data)
+          || ((data.surfaceM2 is int || data.surfaceM2 is float)
+            && data.surfaceM2 > 0
+            && data.surfaceM2 <= 100000))
+        && (!('clientAccountId' in data) || (data.clientAccountId == '' || isValidId(data.clientAccountId)))
+        && (!('clientGroupKey' in data) || (data.clientGroupKey is string && data.clientGroupKey.size() <= 200))
+        && (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 160))
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 160))
+        && (!('ownerContact' in data) || (data.ownerContact is string && data.ownerContact.size() <= 160))
+        && (!('accessNotes' in data) || (data.accessNotes is string && data.accessNotes.size() <= 2000))
+        && (data.status is string && data.status in ['activo', 'vendido', 'archivado'])
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    match /clientAccounts/{accountId} {
+      allow get, list: if canReadAdmin();
+
+      allow create: if isValidId(accountId)
+        && canEditOps()
+        && isValidClientAccount(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(accountId)
+        && canEditOps()
+        && isValidClientAccount(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().accountNumber == existing().accountNumber;
+
+      allow delete: if isValidId(accountId) && canManageConfig();
+    }
+
+    match /properties/{propertyId} {
+      allow get, list: if canReadAdmin();
+
+      allow create: if isValidId(propertyId)
+        && canEditOps()
+        && isValidProperty(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(propertyId)
+        && canEditOps()
+        && isValidProperty(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().propertyCode == existing().propertyCode;
+
+      allow delete: if isValidId(propertyId) && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // /adminSettings/{settingId} — Private operational config & templates
+    // ------------------------------------------------------------------
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll([
+          'invoicePrefix',
+          'rectificativePrefix',
+          'nextInvoiceSeq',
+          'nextRectificativeSeq',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'waTemplatesJson',
+          'emailTemplatesJson',
+          'invoicePrefix',
+          'rectificativePrefix',
+          'nextInvoiceSeq',
+          'nextRectificativeSeq',
+          'blockUnverifiedCollabAssignment',
+          'staleLeadHours',
+          'quoteFollowUpDays',
+          'paymentDueDays',
+          'defaultFooterNote',
+          'publicBaseUrl',
+          'updatedAt'
+        ])
+        && (!('waTemplatesJson' in data) || (data.waTemplatesJson is string && data.waTemplatesJson.size() <= 12000))
+        && (!('emailTemplatesJson' in data) || (data.emailTemplatesJson is string && data.emailTemplatesJson.size() <= 16000))
+        && (data.invoicePrefix is string && data.invoicePrefix.size() >= 1 && data.invoicePrefix.size() <= 16)
+        && (data.rectificativePrefix is string && data.rectificativePrefix.size() >= 1 && data.rectificativePrefix.size() <= 16)
+        && (data.nextInvoiceSeq is int && data.nextInvoiceSeq >= 1 && data.nextInvoiceSeq <= 999999)
+        && (data.nextRectificativeSeq is int && data.nextRectificativeSeq >= 1 && data.nextRectificativeSeq <= 999999)
+        && (!('blockUnverifiedCollabAssignment' in data) || data.blockUnverifiedCollabAssignment is bool)
+        && (!('staleLeadHours' in data) || (data.staleLeadHours is int && data.staleLeadHours >= 1 && data.staleLeadHours <= 720))
+        && (!('quoteFollowUpDays' in data) || (data.quoteFollowUpDays is int && data.quoteFollowUpDays >= 1 && data.quoteFollowUpDays <= 180))
+        && (!('paymentDueDays' in data) || (data.paymentDueDays is int && data.paymentDueDays >= 1 && data.paymentDueDays <= 180))
+        && (!('defaultFooterNote' in data) || (data.defaultFooterNote is string && data.defaultFooterNote.size() <= 800))
+        && (!('publicBaseUrl' in data) || (data.publicBaseUrl is string && data.publicBaseUrl.size() <= 200))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPrivateCommissionSettings(data) {
+      return data.keys().hasAll(['commissionConfigJson', 'updatedAt'])
+        && data.keys().hasOnly(['commissionConfigJson', 'updatedAt'])
+        && (data.commissionConfigJson is string && data.commissionConfigJson.size() >= 2 && data.commissionConfigJson.size() <= 8000)
+        && data.updatedAt == request.time;
+    }
+
+    match /adminSettings/{settingId} {
+      allow get: if settingId in ['operations', 'commissions'] && canReadAdmin();
+      allow list: if canReadAdmin();
+      allow create: if (
+          settingId == 'operations'
+          && canManageConfig()
+          && isValidAdminSettings(incoming())
+        )
+        || (
+          settingId == 'commissions'
+          && canManageConfig()
+          && isValidPrivateCommissionSettings(incoming())
+        );
+      allow update: if (
+          settingId == 'operations'
+          && (
+            canManageConfig()
+            || (canEditOps() && incoming().diff(existing()).affectedKeys().hasOnly(['waTemplatesJson', 'updatedAt']))
+          )
+          && isValidAdminSettings(incoming())
+        )
+        || (
+          settingId == 'commissions'
+          && canManageConfig()
+          && isValidPrivateCommissionSettings(incoming())
+        );
+      allow delete: if settingId in ['operations', 'commissions'] && hasAnyRole(['superadmin']);
+    }
+
+    // ------------------------------------------------------------------
+    // /invoiceCounters/{counterId} — Atomic per-(series, year) sequences
+    // Monotonic +1 only, NEVER deletable (SIF / VeriFactu chain head).
+    // ------------------------------------------------------------------
+    function isValidInvoiceCounterId(id) {
+      return isValidId(id) && id.matches('^(ordinaria|rectificativa)_[0-9]{4}$');
+    }
+
+    function isValidInvoiceCounter(data, counterId) {
+      return data.keys().hasAll(['year', 'series', 'prefix', 'lastNumber', 'lastHash', 'lastInvoiceId', 'updatedAt'])
+        && data.keys().hasOnly(['year', 'series', 'prefix', 'lastNumber', 'lastHash', 'lastInvoiceId', 'updatedAt'])
+        && (data.year is int && data.year >= 2024 && data.year <= 2100)
+        && (data.series is string && data.series in ['ordinaria', 'rectificativa'])
+        && counterId == (data.series + '_' + string(data.year))
+        && (data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 16)
+        && (data.lastNumber is int && data.lastNumber >= 1 && data.lastNumber <= 999999)
+        && (data.lastHash is string && data.lastHash.size() >= 1 && data.lastHash.size() <= 128)
+        && isValidId(data.lastInvoiceId)
+        && data.updatedAt == request.time;
+    }
+
+    match /invoiceCounters/{counterId} {
+      allow get, list: if canReadAdmin();
+      allow create: if isValidInvoiceCounterId(counterId)
+        && canManageBilling()
+        && isValidInvoiceCounter(incoming(), counterId)
+        && incoming().lastNumber == 1;
+      allow update: if isValidInvoiceCounterId(counterId)
+        && canManageBilling()
+        && isValidInvoiceCounter(incoming(), counterId)
+        && incoming().year == existing().year
+        && incoming().series == existing().series
+        && incoming().lastNumber == existing().lastNumber + 1;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /invoices/{invoiceId} — Immutable SIF/VeriFactu invoice ledger
+    // ------------------------------------------------------------------
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'invoiceNumber',
+          'series',
+          'status',
+          'issueDate',
+          'operationDate',
+          'paymentMethod',
+          'issuerSnapshotJson',
+          'recipientSnapshotJson',
+          'itemsJson',
+          'baseAmount',
+          'vatRate',
+          'vatAmount',
+          'irpfRate',
+          'irpfAmount',
+          'totalAmount',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceNumber',
+          'series',
+          'fiscalYear',
+          'status',
+          'issueDate',
+          'operationDate',
+          'dueDate',
+          'paidDate',
+          'leadId',
+          'leadReference',
+          'collaboratorId',
+          'collaboratorName',
+          'paymentMethod',
+          'issuerSnapshotJson',
+          'recipientSnapshotJson',
+          'itemsJson',
+          'baseAmount',
+          'vatRate',
+          'vatAmount',
+          'irpfRate',
+          'irpfAmount',
+          'totalAmount',
+          'rectifiedInvoiceId',
+          'rectifiedInvoiceNumber',
+          'rectificationReason',
+          'rectificationType',
+          'annulmentReason',
+          'annulledAt',
+          'chainIndex',
+          'previousHash',
+          'hash',
+          'sifVersion',
+          'sentAt',
+          'sentToEmail',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (data.invoiceNumber is string && data.invoiceNumber.size() >= 4 && data.invoiceNumber.size() <= 40)
+        && (data.series is string && data.series in ['ordinaria', 'rectificativa'])
+        && (!('fiscalYear' in data) || (data.fiscalYear is int && data.fiscalYear >= 2024 && data.fiscalYear <= 2100))
+        && (data.status is string && data.status in ['borrador', 'emitida', 'cobrada', 'rectificada', 'anulada'])
+        && isValidIsoDate(data.issueDate)
+        && isValidIsoDate(data.operationDate)
+        && (!('dueDate' in data) || isValidIsoDate(data.dueDate))
+        && (!('paidDate' in data) || isValidIsoDate(data.paidDate))
+        && (!('leadId' in data) || (data.leadId == '' || isValidId(data.leadId)))
+        && (!('leadReference' in data) || (data.leadReference is string && data.leadReference.size() <= 30))
+        && (!('collaboratorId' in data) || (data.collaboratorId == '' || isValidId(data.collaboratorId)))
+        && (!('collaboratorName' in data) || (data.collaboratorName is string && data.collaboratorName.size() <= 160))
+        && (data.paymentMethod is string && data.paymentMethod in ['transferencia', 'tarjeta', 'efectivo', 'bizum', 'otro'])
+        && (data.issuerSnapshotJson is string && data.issuerSnapshotJson.size() >= 2 && data.issuerSnapshotJson.size() <= 4000)
+        && (data.recipientSnapshotJson is string && data.recipientSnapshotJson.size() >= 2 && data.recipientSnapshotJson.size() <= 4000)
+        && (data.itemsJson is string && data.itemsJson.size() >= 2 && data.itemsJson.size() <= 12000)
+        && ((data.baseAmount is int || data.baseAmount is float) && data.baseAmount >= -10000000 && data.baseAmount <= 10000000)
+        && ((data.vatRate is int || data.vatRate is float) && data.vatRate >= 0 && data.vatRate <= 100)
+        && ((data.vatAmount is int || data.vatAmount is float) && data.vatAmount >= -10000000 && data.vatAmount <= 10000000)
+        && ((data.irpfRate is int || data.irpfRate is float) && data.irpfRate >= 0 && data.irpfRate <= 100)
+        && ((data.irpfAmount is int || data.irpfAmount is float) && data.irpfAmount >= -10000000 && data.irpfAmount <= 10000000)
+        && ((data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= -10000000 && data.totalAmount <= 10000000)
+        && (!('rectifiedInvoiceId' in data) || (data.rectifiedInvoiceId == '' || isValidId(data.rectifiedInvoiceId)))
+        && (!('rectifiedInvoiceNumber' in data) || (data.rectifiedInvoiceNumber is string && data.rectifiedInvoiceNumber.size() <= 40))
+        && (!('rectificationReason' in data) || (data.rectificationReason is string && data.rectificationReason.size() <= 600))
+        && (!('rectificationType' in data) || (data.rectificationType is string && data.rectificationType in ['total', 'parcial']))
+        && (!('annulmentReason' in data) || (data.annulmentReason is string && data.annulmentReason.size() <= 600))
+        && (!('annulledAt' in data) || (data.annulledAt is string && data.annulledAt.size() <= 40))
+        && (!('chainIndex' in data) || (data.chainIndex is int && data.chainIndex >= 1 && data.chainIndex <= 999999))
+        && (!('previousHash' in data) || (data.previousHash is string && data.previousHash.size() <= 128))
+        && (!('hash' in data) || (data.hash is string && data.hash.size() <= 128))
+        && (!('sifVersion' in data) || (data.sifVersion is string && data.sifVersion.size() <= 24))
+        && (!('sentAt' in data) || (data.sentAt is string && data.sentAt.size() <= 40))
+        && (!('sentToEmail' in data) || (data.sentToEmail == '' || isValidEmail(data.sentToEmail)))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    function hasRequiredSifChainFields(data) {
+      return data.keys().hasAll(['chainIndex', 'previousHash', 'hash', 'sifVersion'])
+        && (data.chainIndex is int && data.chainIndex >= 1 && data.chainIndex <= 999999)
+        && (data.previousHash is string && data.previousHash.size() >= 1 && data.previousHash.size() <= 128)
+        && (data.hash is string && data.hash.size() >= 16 && data.hash.size() <= 128)
+        && (data.sifVersion is string && data.sifVersion.size() >= 1 && data.sifVersion.size() <= 24);
+    }
+
+    match /invoices/{invoiceId} {
+      allow get, list: if canReadAdmin();
+      allow create: if isValidId(invoiceId)
+        && canManageBilling()
+        && isValidInvoice(incoming())
+        && incoming().status in ['borrador', 'emitida']
+        && (incoming().status != 'emitida' || hasRequiredSifChainFields(incoming()))
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(invoiceId)
+        && canManageBilling()
+        && isValidInvoice(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            existing().status == 'borrador'
+            && (incoming().status == 'borrador' || hasRequiredSifChainFields(incoming()))
+          )
+          || (
+            incoming().status != 'borrador'
+            && !(existing().status in ['anulada', 'rectificada'] && incoming().status in ['emitida', 'cobrada'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'paidDate',
+              'sentAt',
+              'sentToEmail',
+              'notes',
+              'annulmentReason',
+              'annulledAt',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(invoiceId)
+        && canManageBilling()
+        && existing().status == 'borrador';
+    }
+
+    // ------------------------------------------------------------------
+    // /auditLogs/{logId} — Immutable global audit log (append-only, verified actor)
+    // ------------------------------------------------------------------
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorEmail', 'actorRole', 'action', 'entityType', 'summary', 'createdAt'])
+        && data.keys().hasOnly([
+          'actorEmail',
+          'actorRole',
+          'action',
+          'entityType',
+          'entityId',
+          'entityRef',
+          'summary',
+          'reason',
+          'detailsJson',
+          'createdAt'
+        ])
+        && (data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160)
+        && (data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 40)
+        && (data.action is string && data.action.size() >= 1 && data.action.size() <= 80)
+        && (data.entityType is string && data.entityType in [
+          'lead', 'invoice', 'contract', 'collaborator', 'client_account',
+          'property', 'approval', 'team', 'config', 'portal', 'rgpd', 'backup'
+        ])
+        && (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 128))
+        && (!('entityRef' in data) || (data.entityRef is string && data.entityRef.size() <= 80))
+        && (data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500)
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 400))
+        && (!('detailsJson' in data) || (data.detailsJson is string && data.detailsJson.size() <= 4000))
+        && data.createdAt == request.time;
+    }
+
+    match /auditLogs/{logId} {
+      allow get, list: if canReadAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().actorEmail.lower() == request.auth.token.email.lower()
+        && (
+          (isBootstrappedAdmin() && incoming().actorRole == 'superadmin')
+          || (hasAdminDoc() && isActiveAdminDoc() && incoming().actorRole == adminRole())
+        );
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /approvalTokens/{tokenId} — Public unenumerable approval/signature links
+    // ------------------------------------------------------------------
+    function isValidApprovalTokenId(id) {
+      return id is string && id.size() >= 24 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidApprovalToken(data, tokenId) {
+      return data.keys().hasAll([
+          'tokenId', 'kind', 'status', 'title', 'summaryText',
+          'recipientName', 'expiresAtIso', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tokenId', 'kind', 'status', 'leadId', 'leadReference',
+          'contractId', 'contractNumber', 'addonId', 'collaboratorId', 'collaboratorName',
+          'title', 'summaryText', 'recipientName', 'recipientEmail',
+          'amountExVat', 'vatRate', 'docVersion', 'contentHash', 'expiresAtIso', 'expiresAt',
+          'decisionByName', 'decisionByIdDoc', 'decisionNote', 'rating', 'publishConsent',
+          'decidedAt', 'syncedToRecord', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.tokenId == tokenId
+        && isValidApprovalTokenId(data.tokenId)
+        && (data.kind is string && data.kind in ['ampliacion', 'presupuesto', 'contrato', 'encuesta'])
+        && (data.status is string && data.status in ['pendiente', 'aprobado', 'rechazado', 'caducado'])
+        && (!('leadId' in data) || (data.leadId == '' || isValidId(data.leadId)))
+        && (!('leadReference' in data) || (data.leadReference is string && data.leadReference.size() <= 30))
+        && (!('contractId' in data) || (data.contractId == '' || isValidId(data.contractId)))
+        && (!('contractNumber' in data) || (data.contractNumber is string && data.contractNumber.size() <= 30))
+        && (!('addonId' in data) || (data.addonId is string && data.addonId.size() <= 60))
+        && (!('collaboratorId' in data) || (data.collaboratorId == '' || isValidId(data.collaboratorId)))
+        && (!('collaboratorName' in data) || (data.collaboratorName is string && data.collaboratorName.size() <= 160))
+        && (data.title is string && data.title.size() >= 2 && data.title.size() <= 200)
+        && (data.summaryText is string && data.summaryText.size() >= 2 && data.summaryText.size() <= 6000)
+        && (data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 160)
+        && (!('recipientEmail' in data) || (data.recipientEmail == '' || isValidEmail(data.recipientEmail)))
+        && (!('amountExVat' in data) || ((data.amountExVat is int || data.amountExVat is float) && data.amountExVat >= 0 && data.amountExVat <= 10000000))
+        && (!('vatRate' in data) || ((data.vatRate is int || data.vatRate is float) && data.vatRate >= 0 && data.vatRate <= 100))
+        && (!('docVersion' in data) || (data.docVersion is string && data.docVersion.size() <= 40))
+        && (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() <= 128))
+        && isValidIsoDate(data.expiresAtIso)
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!('decisionByName' in data) || (data.decisionByName is string && data.decisionByName.size() <= 160))
+        && (!('decisionByIdDoc' in data) || (data.decisionByIdDoc is string && data.decisionByIdDoc.size() <= 40))
+        && (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 1000))
+        && (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+        && (!('publishConsent' in data) || data.publishConsent is bool)
+        && (!('decidedAt' in data) || data.decidedAt is timestamp)
+        && (!('syncedToRecord' in data) || data.syncedToRecord is bool)
+        && (data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160)
+        && data.updatedAt == request.time;
+    }
+
+    match /approvalTokens/{tokenId} {
+      allow get: if isValidApprovalTokenId(tokenId);
+      allow list: if canReadAdmin();
+      allow create: if isValidApprovalTokenId(tokenId)
+        && canEditOps()
+        && isValidApprovalToken(incoming(), tokenId)
+        && incoming().status == 'pendiente'
+        && incoming().createdAt == request.time;
+      allow update: if isValidApprovalTokenId(tokenId)
+        && isValidApprovalToken(incoming(), tokenId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().tokenId == existing().tokenId
+        && (
+          canEditOps()
+          || (
+            existing().status == 'pendiente'
+            && (!('expiresAt' in existing()) || request.time <= existing().expiresAt)
+            && incoming().status in ['aprobado', 'rechazado']
+            && incoming().decidedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'decisionByName', 'decisionByIdDoc', 'decisionNote',
+              'rating', 'publishConsent', 'decidedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidApprovalTokenId(tokenId) && canManageConfig();
+    }
+
+    // ------------------------------------------------------------------
+    // /collaboratorPortals, /portalProjects, /portalSubmissions
+    // ------------------------------------------------------------------
+    function isValidCollaboratorPortal(data, portalKey) {
+      return data.keys().hasAll(['portalKey', 'email', 'collaboratorId', 'companyName', 'active', 'updatedAt'])
+        && data.keys().hasOnly([
+          'portalKey', 'email', 'collaboratorId', 'companyName', 'active',
+          'contractStatus', 'insuranceExpiryDate', 'verificationStatus',
+          'complianceSummaryJson', 'updatedAt'
+        ])
+        && data.portalKey == portalKey
+        && isValidEmail(data.email)
+        && isValidId(data.collaboratorId)
+        && (data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160)
+        && data.active is bool
+        && (!('contractStatus' in data) || (data.contractStatus is string && data.contractStatus.size() <= 60))
+        && (!('insuranceExpiryDate' in data) || data.insuranceExpiryDate == '' || isValidIsoDate(data.insuranceExpiryDate))
+        && (!('verificationStatus' in data) || (data.verificationStatus is string && data.verificationStatus.size() <= 40))
+        && (!('complianceSummaryJson' in data) || (data.complianceSummaryJson is string && data.complianceSummaryJson.size() <= 6000))
+        && data.updatedAt == request.time;
+    }
+
+    match /collaboratorPortals/{portalKey} {
+      allow get: if isValidId(portalKey) && (
+        canReadAdmin()
+        || (isVerifiedUser() && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if canReadAdmin()
+        || (isVerifiedUser() && resource.data.email == request.auth.token.email.lower());
+      allow create, update: if isValidId(portalKey)
+        && canEditOps()
+        && isValidCollaboratorPortal(incoming(), portalKey);
+      allow delete: if isValidId(portalKey) && canEditOps();
+    }
+
+    function isValidPortalProject(data) {
+      return data.keys().hasAll([
+          'leadId', 'referenceId', 'collaboratorId', 'collaboratorEmail',
+          'serviceType', 'location', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'leadId', 'referenceId', 'collaboratorId', 'collaboratorEmail',
+          'serviceType', 'location', 'surfaceM2', 'status', 'clientFirstName',
+          'quoteAmount', 'commissionFixedAmount', 'commissionPercent',
+          'commissionStatus', 'assignedDate', 'milestonesJson',
+          'addonsSummaryJson', 'collabPaidTotal', 'updatedAt'
+        ])
+        && isValidId(data.leadId)
+        && isValidReferenceId(data.referenceId)
+        && isValidId(data.collaboratorId)
+        && isValidEmail(data.collaboratorEmail)
+        && (data.serviceType is string && data.serviceType.size() <= 80)
+        && (data.location is string && data.location.size() <= 120)
+        && (!('surfaceM2' in data) || ((data.surfaceM2 is int || data.surfaceM2 is float) && data.surfaceM2 >= 0 && data.surfaceM2 <= 100000))
+        && (data.status is string && data.status.size() <= 40)
+        && (!('clientFirstName' in data) || (data.clientFirstName is string && data.clientFirstName.size() <= 60))
+        && (!('quoteAmount' in data) || ((data.quoteAmount is int || data.quoteAmount is float) && data.quoteAmount >= 0 && data.quoteAmount <= 10000000))
+        && (!('commissionFixedAmount' in data) || ((data.commissionFixedAmount is int || data.commissionFixedAmount is float) && data.commissionFixedAmount >= 0 && data.commissionFixedAmount <= 10000000))
+        && (!('commissionPercent' in data) || ((data.commissionPercent is int || data.commissionPercent is float) && data.commissionPercent >= 0 && data.commissionPercent <= 100))
+        && (!('commissionStatus' in data) || (data.commissionStatus is string && data.commissionStatus.size() <= 40))
+        && (!('assignedDate' in data) || data.assignedDate == '' || isValidIsoDate(data.assignedDate))
+        && (!('milestonesJson' in data) || (data.milestonesJson is string && data.milestonesJson.size() <= 8000))
+        && (!('addonsSummaryJson' in data) || (data.addonsSummaryJson is string && data.addonsSummaryJson.size() <= 8000))
+        && (!('collabPaidTotal' in data) || ((data.collabPaidTotal is int || data.collabPaidTotal is float) && data.collabPaidTotal >= 0 && data.collabPaidTotal <= 10000000))
+        && data.updatedAt == request.time;
+    }
+
+    match /portalProjects/{projectId} {
+      allow get: if isValidId(projectId) && (
+        canReadAdmin()
+        || (isVerifiedUser() && existing().collaboratorEmail == request.auth.token.email.lower())
+      );
+      allow list: if canReadAdmin()
+        || (isVerifiedUser() && resource.data.collaboratorEmail == request.auth.token.email.lower());
+      allow create, update: if isValidId(projectId)
+        && canEditOps()
+        && isValidPortalProject(incoming());
+      allow delete: if isValidId(projectId) && canEditOps();
+    }
+
+    function isValidPortalSubmission(data) {
+      return data.keys().hasAll([
+          'collaboratorId', 'collaboratorEmail', 'companyName', 'type', 'title', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'portalKey', 'collaboratorId', 'collaboratorEmail', 'companyName', 'leadId', 'referenceId',
+          'type', 'amount', 'paymentDate', 'paymentMethod', 'receiptRef',
+          'title', 'notes', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && (!('portalKey' in data) || isValidId(data.portalKey))
+        && isValidId(data.collaboratorId)
+        && isValidEmail(data.collaboratorEmail)
+        && (data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160)
+        && (!('leadId' in data) || (data.leadId == '' || isValidId(data.leadId)))
+        && (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 30))
+        && (data.type is string && data.type in [
+          'aceptacion_obra', 'cobro_cliente', 'propuesta_ampliacion', 'documento_cumplimiento', 'comentario'
+        ])
+        && (!('amount' in data) || ((data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 10000000))
+        && (!('paymentDate' in data) || data.paymentDate == '' || isValidIsoDate(data.paymentDate))
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && (!('receiptRef' in data) || (data.receiptRef is string && data.receiptRef.size() <= 240))
+        && (data.title is string && data.title.size() >= 2 && data.title.size() <= 160)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (data.status is string && data.status in ['pendiente', 'aprobada', 'rechazada'])
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 600))
+        && data.updatedAt == request.time;
+    }
+
+    function hasActiveCollaboratorPortal(portalKey, collaboratorId, email) {
+      let path = /databases/$(database)/documents/collaboratorPortals/$(portalKey);
+      return exists(path)
+        && get(path).data.active == true
+        && get(path).data.collaboratorId == collaboratorId
+        && get(path).data.email == email;
+    }
+
+    match /portalSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        canReadAdmin()
+        || (isVerifiedUser() && existing().collaboratorEmail == request.auth.token.email.lower())
+      );
+      allow list: if canReadAdmin()
+        || (isVerifiedUser() && resource.data.collaboratorEmail == request.auth.token.email.lower());
+      allow create: if isValidId(submissionId)
+        && isValidPortalSubmission(incoming())
+        && incoming().status == 'pendiente'
+        && incoming().createdAt == request.time
+        && (
+          canEditOps()
+          || (
+            isVerifiedUser()
+            && 'portalKey' in incoming()
+            && incoming().collaboratorEmail == request.auth.token.email.lower()
+            && hasActiveCollaboratorPortal(incoming().portalKey, incoming().collaboratorId, request.auth.token.email.lower())
+          )
+        );
+      allow update: if isValidId(submissionId)
+        && canEditOps()
+        && isValidPortalSubmission(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(submissionId) && canEditOps();
     }
   }
 }

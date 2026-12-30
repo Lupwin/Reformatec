@@ -1,5 +1,6 @@
-import { RotateCcw, Save, X } from 'lucide-react';
+import { Loader2, RotateCcw, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { saveAdminWaTemplates } from '../../services/adminSettingsStore';
 import { useSiteConfig } from '../SiteConfigProvider';
 import {
   getDefaultWaTemplates,
@@ -9,6 +10,7 @@ import {
 
 interface TemplatesModalProps {
   templates: WaTemplatesConfig;
+  canEditOps?: boolean;
   onSave: (next: WaTemplatesConfig) => void;
   onClose: () => void;
 }
@@ -41,10 +43,17 @@ const TEMPLATE_FIELDS: { key: Exclude<keyof WaTemplatesConfig, 'senderName'>; la
   },
 ];
 
-export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalProps) {
+export function TemplatesModal({
+  templates,
+  canEditOps = true,
+  onSave,
+  onClose,
+}: TemplatesModalProps) {
   const { config } = useSiteConfig();
   const brandDefaults = getDefaultWaTemplates(config.brandName, config.businessMode);
   const [draft, setDraft] = useState<WaTemplatesConfig>(templates);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -54,7 +63,8 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    setError(null);
     const cleaned: WaTemplatesConfig = {
       senderName: draft.senderName.trim() || brandDefaults.senderName,
       firstContact: draft.firstContact.trim() || brandDefaults.firstContact,
@@ -63,9 +73,17 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
       collabPitch: draft.collabPitch.trim() || brandDefaults.collabPitch,
       invoiceReminder: draft.invoiceReminder.trim() || brandDefaults.invoiceReminder,
     };
-    saveWaTemplates(cleaned);
-    onSave(cleaned);
-    onClose();
+    setSaving(true);
+    try {
+      await saveAdminWaTemplates(cleaned);
+      saveWaTemplates(cleaned);
+      onSave(cleaned);
+      onClose();
+    } catch {
+      setError('No se pudieron guardar las plantillas en la base de datos. Revisa permisos o conexión.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -84,7 +102,7 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
           <div>
             <h2 className="text-lg font-bold text-[#14263D]">Plantillas editables de WhatsApp</h2>
             <p className="mt-0.5 text-xs text-[#5a6470]">
-              Se guardan en este navegador para personalizar tu firma y mensajes rápidos.
+              Se sincronizan en Firestore para todo el equipo y en todos los dispositivos.
             </p>
           </div>
           <button
@@ -104,10 +122,11 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
             </label>
             <input
               type="text"
+              disabled={!canEditOps}
               value={draft.senderName}
               onChange={(e) => setDraft((p) => ({ ...p, senderName: e.target.value }))}
               placeholder={`Ej. María de ${config.brandName}`}
-              className="w-full border border-[#14263D]/20 px-3 py-2 text-sm text-[#14263D] focus:border-[#005AA7] focus:outline-none"
+              className="w-full border border-[#14263D]/20 px-3 py-2 text-sm text-[#14263D] focus:border-[#005AA7] focus:outline-none disabled:bg-[#F5F6F7]"
             />
           </div>
 
@@ -119,19 +138,27 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
               </div>
               <textarea
                 rows={3}
+                disabled={!canEditOps}
                 value={draft[field.key]}
                 onChange={(e) => setDraft((p) => ({ ...p, [field.key]: e.target.value }))}
-                className="w-full resize-y border border-[#14263D]/20 px-3 py-2 text-xs leading-relaxed text-[#333333] focus:border-[#005AA7] focus:outline-none"
+                className="w-full resize-y border border-[#14263D]/20 px-3 py-2 text-xs leading-relaxed text-[#333333] focus:border-[#005AA7] focus:outline-none disabled:bg-[#F5F6F7]"
               />
             </div>
           ))}
+
+          {error && (
+            <p className="border border-[#9b1c1c]/25 bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#9b1c1c]">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#14263D]/10 bg-[#F5F6F7] px-6 py-3.5">
           <button
             type="button"
+            disabled={!canEditOps || saving}
             onClick={() => setDraft(brandDefaults)}
-            className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/20 bg-white px-3 py-2 text-xs font-semibold text-[#5a6470] hover:text-[#14263D]"
+            className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/20 bg-white px-3 py-2 text-xs font-semibold text-[#5a6470] hover:text-[#14263D] disabled:opacity-50"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Restablecer
@@ -144,14 +171,17 @@ export function TemplatesModal({ templates, onSave, onClose }: TemplatesModalPro
             >
               Cancelar
             </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e3756]"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Guardar plantillas
-            </button>
+            {canEditOps && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-60"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Guardar plantillas
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -41,7 +41,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
           ? forwarded[0]
           : undefined) || 'unknown';
 
-    if (!checkRateLimit(`collab:${ip}`)) {
+    if (!(await checkRateLimit(`collab:${ip}`))) {
       res.status(429).json({
         sent: false,
         message: 'Has realizado varias solicitudes en poco tiempo. Espera unos minutos.',

@@ -2,12 +2,17 @@
   "functions": {
     "api/*.ts": {
       "maxDuration": 30,
-      "includeFiles": "public/assets/reformatec-email-logo.png"
+      "includeFiles": "{public/assets/reformatec-email-logo.png,firebase-applet-config.json}"
+    },
+    "api/admin/*.ts": {
+      "maxDuration": 30,
+      "includeFiles": "{public/assets/reformatec-email-logo.png,firebase-applet-config.json}"
     }
   },
   "rewrites": [
     { "source": "/api/leads", "destination": "/api/lead" },
     { "source": "/api/collaborators", "destination": "/api/collaborator" },
+    { "source": "/api/admin/send-email", "destination": "/api/admin/send-email" },
     { "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
   ]
 }

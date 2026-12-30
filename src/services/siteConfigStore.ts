@@ -10,6 +10,7 @@ import {
   SITE_CONFIG,
 } from '../config/site';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { serializeJsonWithLimit } from '../utils/safeJson';
 import {
   EMPTY_TRACKING_CONFIG,
   sanitizeGaId,
@@ -18,21 +19,26 @@ import {
   type TrackingConfig,
 } from '../utils/analytics';
 
+import {
+  type CommissionConfig,
+  DEFAULT_COMMISSION_CONFIG,
+  parseCommissionConfigJson,
+} from '../utils/commissions';
+
+import {
+  type CalculatorAdvancedConfig,
+  type CalculatorRateOverride,
+  type CalculatorRatesMap,
+  DEFAULT_CALCULATOR_CONFIG,
+  DEFAULT_CALCULATOR_RATES,
+  parseCalculatorConfigJson,
+  serializeCalculatorConfig,
+} from '../utils/calculatorConfig';
+
+export type { CalculatorAdvancedConfig, CalculatorRateOverride, CalculatorRatesMap };
+export { DEFAULT_CALCULATOR_CONFIG, DEFAULT_CALCULATOR_RATES };
+
 export type BusinessMode = 'intermediacion' | 'ejecucion_directa';
-
-export interface CalculatorRateOverride {
-  minM2: number;
-  maxM2: number;
-  baseMin: number;
-  baseMax: number;
-}
-
-export interface CalculatorRatesMap {
-  integral: CalculatorRateOverride;
-  cocina: CalculatorRateOverride;
-  bano: CalculatorRateOverride;
-  local: CalculatorRateOverride;
-}
 
 export interface EditableSiteConfig {
   brandName: string;
@@ -64,21 +70,24 @@ export interface EditableSiteConfig {
   legalOwnerId: string;
   legalOwnerAddress: string;
   legalOwnerCity: string;
+  legalRepName: string;
+  legalRepRole: string;
+  legalRepId: string;
+  legalFiscalAddress: string;
+  legalRegistryData: string;
+  legalBillingEmail: string;
   showCollaborators: boolean;
   showCalculator: boolean;
   showStatusLookup: boolean;
   showWhatsApp: boolean;
   calculatorRates: CalculatorRatesMap;
+  calculatorConfig: CalculatorAdvancedConfig;
   serviceZones: ServiceZoneItem[];
   tracking: TrackingConfig;
+  commissionConfig: CommissionConfig;
 }
 
-export const DEFAULT_CALCULATOR_RATES: CalculatorRatesMap = {
-  integral: { minM2: 520, maxM2: 780, baseMin: 14000, baseMax: 22000 },
-  cocina: { minM2: 850, maxM2: 1300, baseMin: 7000, baseMax: 11000 },
-  bano: { minM2: 900, maxM2: 1450, baseMin: 3800, baseMax: 6200 },
-  local: { minM2: 430, maxM2: 720, baseMin: 12000, baseMax: 20000 },
-};
+export type SiteConfig = EditableSiteConfig;
 
 export const DEFAULT_EDITABLE_SITE_CONFIG: EditableSiteConfig = {
   brandName: SITE_CONFIG.brandName,
@@ -87,7 +96,7 @@ export const DEFAULT_EDITABLE_SITE_CONFIG: EditableSiteConfig = {
   businessMode: 'intermediacion',
   footerDescription:
     'Reformatec es un servicio de intermediación comercial que facilita el contacto entre clientes y empresas colaboradoras del sector de reformas.',
-  serviceArea: 'Madrid, Alicante y toda España',
+  serviceArea: 'Madrid, Alicante, Málaga y otras provincias',
   schedule: 'Respuesta en menos de 24 h laborables',
   whatsappNumber: SITE_CONFIG.whatsappNumber,
   whatsappDisplay: SITE_CONFIG.whatsappDisplay,
@@ -103,7 +112,7 @@ export const DEFAULT_EDITABLE_SITE_CONFIG: EditableSiteConfig = {
   heroSecondaryCta: 'Calcular presupuesto orientativo',
   heroBullets:
     'Atención personalizada\nProfesionales especializados\nRespuesta en menos de 24 h laborables\nSin llamadas masivas',
-  homeIntroEyebrow: 'Madrid, Alicante y toda España · Intermediación comercial',
+  homeIntroEyebrow: 'Madrid, Alicante, Málaga y otras provincias · Intermediación comercial',
   homeIntroTitle: 'Reformar tu espacio debería ser más sencillo',
   homeIntroBody:
     'Comparar presupuestos, contactar con diferentes empresas y organizar las primeras conversaciones requiere tiempo. En Reformatec simplificamos ese primer paso conectándote con empresas colaboradoras especializadas según tu tipo de reforma y ubicación.',
@@ -116,13 +125,21 @@ export const DEFAULT_EDITABLE_SITE_CONFIG: EditableSiteConfig = {
   legalOwnerId: LEGAL_OWNER.nie,
   legalOwnerAddress: '',
   legalOwnerCity: LEGAL_OWNER.city,
+  legalRepName: '',
+  legalRepRole: '',
+  legalRepId: '',
+  legalFiscalAddress: '',
+  legalRegistryData: '',
+  legalBillingEmail: '',
   showCollaborators: true,
   showCalculator: true,
   showStatusLookup: true,
   showWhatsApp: true,
   calculatorRates: DEFAULT_CALCULATOR_RATES,
+  calculatorConfig: DEFAULT_CALCULATOR_CONFIG,
   serviceZones: SERVICE_ZONES,
   tracking: EMPTY_TRACKING_CONFIG,
+  commissionConfig: DEFAULT_COMMISSION_CONFIG,
 };
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -316,7 +333,7 @@ export function serializeTrackingConfig(tracking: TrackingConfig | undefined): s
     googleAdsId: sanitizeGoogleAdsId(tracking?.googleAdsId),
     googleAdsConversionLabel: sanitizeGoogleAdsLabel(tracking?.googleAdsConversionLabel),
   };
-  return JSON.stringify(clean).slice(0, 1000);
+  return serializeJsonWithLimit(clean, 1000, 'Configuración de analítica');
 }
 
 export function parseServiceZonesJson(raw: unknown): ServiceZoneItem[] {
@@ -359,7 +376,7 @@ export function serializeServiceZones(zones: ServiceZoneItem[]): string {
       };
       return slug ? { ...base, slug } : base;
     });
-  return JSON.stringify(sanitized).slice(0, 8000);
+  return serializeJsonWithLimit(sanitized, 8000, 'Zonas de servicio');
 }
 
 function strOrFallback(raw: unknown, fallback: string, maxLen: number): string {
@@ -409,6 +426,12 @@ export function mergeSiteConfig(data: Record<string, unknown> | null | undefined
     legalOwnerId: strAllowEmpty(data.legalOwnerId, d.legalOwnerId, 40),
     legalOwnerAddress: strAllowEmpty(data.legalOwnerAddress, d.legalOwnerAddress, 240),
     legalOwnerCity: strAllowEmpty(data.legalOwnerCity, d.legalOwnerCity, 120),
+    legalRepName: strAllowEmpty(data.legalRepName, d.legalRepName, 120),
+    legalRepRole: strAllowEmpty(data.legalRepRole, d.legalRepRole, 80),
+    legalRepId: strAllowEmpty(data.legalRepId, d.legalRepId, 40),
+    legalFiscalAddress: strAllowEmpty(data.legalFiscalAddress, d.legalFiscalAddress, 240),
+    legalRegistryData: strAllowEmpty(data.legalRegistryData, d.legalRegistryData, 240),
+    legalBillingEmail: strAllowEmpty(data.legalBillingEmail, d.legalBillingEmail, 160),
     showCollaborators:
       typeof data.showCollaborators === 'boolean' ? data.showCollaborators : d.showCollaborators,
     showCalculator:
@@ -417,8 +440,12 @@ export function mergeSiteConfig(data: Record<string, unknown> | null | undefined
       typeof data.showStatusLookup === 'boolean' ? data.showStatusLookup : d.showStatusLookup,
     showWhatsApp: typeof data.showWhatsApp === 'boolean' ? data.showWhatsApp : d.showWhatsApp,
     calculatorRates: parseCalculatorRatesJson(data.calculatorRatesJson),
+    calculatorConfig: parseCalculatorConfigJson(data.calculatorConfigJson),
     serviceZones: parseServiceZonesJson(data.serviceZonesJson),
     tracking: parseTrackingConfigJson(data.trackingConfigJson),
+    commissionConfig: parseCommissionConfigJson(
+      typeof data.commissionConfigJson === 'string' ? data.commissionConfigJson : undefined,
+    ),
   };
 }
 
@@ -465,11 +492,22 @@ export async function saveAdminSiteConfig(config: EditableSiteConfig): Promise<v
     legalOwnerId: config.legalOwnerId.trim().slice(0, 40),
     legalOwnerAddress: config.legalOwnerAddress.trim().slice(0, 240),
     legalOwnerCity: config.legalOwnerCity.trim().slice(0, 120),
+    legalRepName: (config.legalRepName || '').trim().slice(0, 120),
+    legalRepRole: (config.legalRepRole || '').trim().slice(0, 80),
+    legalRepId: (config.legalRepId || '').trim().slice(0, 40),
+    legalFiscalAddress: (config.legalFiscalAddress || '').trim().slice(0, 240),
+    legalRegistryData: (config.legalRegistryData || '').trim().slice(0, 240),
+    legalBillingEmail: (config.legalBillingEmail || '').trim().slice(0, 160),
     showCollaborators: Boolean(config.showCollaborators),
     showCalculator: Boolean(config.showCalculator),
     showStatusLookup: Boolean(config.showStatusLookup),
     showWhatsApp: Boolean(config.showWhatsApp),
-    calculatorRatesJson: JSON.stringify(config.calculatorRates).slice(0, 4000),
+    calculatorRatesJson: serializeJsonWithLimit(
+      config.calculatorRates,
+      4000,
+      'Tarifas base de la calculadora',
+    ),
+    calculatorConfigJson: serializeCalculatorConfig(config.calculatorConfig),
     serviceZonesJson: serializeServiceZones(config.serviceZones),
     trackingConfigJson: serializeTrackingConfig(config.tracking),
     updatedAt: serverTimestamp(),

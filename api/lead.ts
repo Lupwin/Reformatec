@@ -44,7 +44,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
         ? forwarded.split(',')[0]?.trim() || 'unknown'
         : 'unknown';
 
-    if (!checkRateLimit(clientIp)) {
+    if (!(await checkRateLimit(clientIp))) {
       res.status(429).json({
         sent: false,
         code: 'RATE_LIMITED',

@@ -111,7 +111,7 @@ function buildCollaboratorConfirmationEmail(
     '',
     'Un saludo,',
     'Reformatec · Soluciones para tu Reforma',
-    `Instagram: @reformatec.es | ${publicEmail}`,
+    `Instagram: @${(process.env.VITE_INSTAGRAM_HANDLE || 'reformatec.es').replace(/^@/, '').trim()} | ${publicEmail}`,
   ].join('\n');
 
   const logoMarkup = hasInlineLogo
@@ -223,7 +223,7 @@ function buildCollaboratorConfirmationEmail(
                 <p style="margin:0;font-size:13px;line-height:1.6;color:#333333;">
                   Un saludo,<br />
                   <strong style="color:#14263D;">Reformatec · Soluciones para tu Reforma</strong><br />
-                  <a href="https://www.instagram.com/reformatec.es/" style="color:#005AA7;text-decoration:none;">@reformatec.es</a>
+                  <a href="https://www.instagram.com/${encodeURIComponent((process.env.VITE_INSTAGRAM_HANDLE || 'reformatec.es').replace(/^@/, '').trim())}/" style="color:#005AA7;text-decoration:none;">@${esc((process.env.VITE_INSTAGRAM_HANDLE || 'reformatec.es').replace(/^@/, '').trim())}</a>
                   &nbsp;·&nbsp;
                   <a href="mailto:${esc(publicEmail)}" style="color:#005AA7;text-decoration:none;">${esc(publicEmail)}</a>
                 </p>
@@ -382,6 +382,7 @@ export async function deliverCollaboratorEmail(
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           from,
           to: [recipient],
@@ -403,6 +404,7 @@ export async function deliverCollaboratorEmail(
               Authorization: `Bearer ${apiKey}`,
               'Content-Type': 'application/json',
             },
+            signal: AbortSignal.timeout(10_000),
             body: JSON.stringify({
               from: clientFrom,
               to: [data.email],

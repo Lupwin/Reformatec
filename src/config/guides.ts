@@ -162,7 +162,8 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
       {
         heading: '1. Rangos orientativos por metro cuadrado',
         paragraphs: [
-          'En términos generales, una reforma integral funcional suele moverse en una horquilla aproximada de entre 500 y 780 €/m² antes de IVA, mientras que acabados de gama media o alta elevan el coste por metro según carpintería, climatización y materiales elegidos.',
+          'En términos generales, una reforma integral funcional suele moverse en una horquilla aproximada de entre 450 y 600 €/m² antes de IVA, la gama media nacional entre 650 y 880 €/m² y la gama alta en torno a 950–1.350 €/m², con ajustes territoriales (por ejemplo, alrededor de un +9 % en Madrid y Barcelona) y suelos mínimos orientativos en viviendas pequeñas.',
+          'Recuerda que para aplicar el IVA reducido del 10 % en reformas de vivienda habitual o en alquiler habitual (RDL 29/2026) es obligatorio realizar el pago por vía bancaria (transferencia, tarjeta o cheque nominativo); los pagos en efectivo tributan al 21 %.',
           'Estos valores son solo una referencia inicial: el presupuesto real depende siempre del estado previo del inmueble, la accesibilidad, el alcance de las instalaciones y la localidad.',
         ],
       },

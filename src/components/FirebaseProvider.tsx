@@ -1,5 +1,9 @@
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -23,22 +27,58 @@ import {
   OperationType,
 } from '../lib/firebase';
 
+import {
+  type AdminRole,
+  getRolePermissions,
+  isValidAdminRole,
+  type RolePermissions,
+} from '../services/teamStore';
+
 interface FirebaseContextValue {
   user: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  userRole: AdminRole | null;
+  permissions: RolePermissions;
   adminCheckLoading: boolean;
   authError: string | null;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<boolean>;
+  registerWithEmail: (email: string, password: string) => Promise<boolean>;
+  sendResetPassword: (email: string) => Promise<boolean>;
+  resendVerificationEmail: () => Promise<boolean>;
   signOutUser: () => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
+function mapEmailAuthError(code?: string): string {
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'El correo electrónico no tiene un formato válido.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Correo o contraseña incorrectos.';
+    case 'auth/email-already-in-use':
+      return 'Ya existe una cuenta con ese correo electrónico. Prueba a iniciar sesión o restablecer tu contraseña.';
+    case 'auth/weak-password':
+      return 'La contraseña debe tener al menos 6 caracteres.';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos en poco tiempo. Espera unos minutos antes de volver a probar.';
+    case 'auth/operation-not-allowed':
+      return 'El acceso con correo y contraseña aún no está habilitado en Firebase Console → Authentication → Sign-in method.';
+    case 'auth/network-request-failed':
+      return 'Error de conexión. Revisa tu red e inténtalo de nuevo.';
+    default:
+      return `No se pudo completar el acceso${code ? ` (${code})` : ''}. Inténtalo de nuevo.`;
+  }
+}
+
 export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [userRole, setUserRole] = useState<AdminRole | null>(null);
   const [adminCheckLoading, setAdminCheckLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -48,7 +88,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setAuthError(null);
 
       if (!nextUser) {
-        setIsAdmin(false);
+        setUserRole(null);
         setAdminCheckLoading(false);
         setAuthReady(true);
         return;
@@ -58,14 +98,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         nextUser.emailVerified &&
         nextUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
       ) {
-        setIsAdmin(true);
+        setUserRole('superadmin');
         setAdminCheckLoading(false);
         setAuthReady(true);
         return;
       }
 
       if (!nextUser.emailVerified) {
-        setIsAdmin(false);
+        setUserRole(null);
         setAdminCheckLoading(false);
         setAuthReady(true);
         return;
@@ -74,9 +114,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setAdminCheckLoading(true);
       try {
         const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
-        setIsAdmin(adminSnap.exists() && adminSnap.data()?.role === 'admin');
+        if (adminSnap.exists()) {
+          const d = adminSnap.data();
+          const active = d?.active !== false;
+          const rawRole = d?.role;
+          setUserRole(active && isValidAdminRole(rawRole) ? rawRole : null);
+        } else {
+          setUserRole(null);
+        }
       } catch (err) {
-        setIsAdmin(false);
+        setUserRole(null);
         try {
           handleFirestoreError(err, OperationType.GET, `admins/${nextUser.uid}`);
         } catch {
@@ -132,22 +179,98 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      return true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      setAuthError(mapEmailAuthError(code));
+      return false;
+    }
+  }, []);
+
+  const registerWithEmail = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setAuthError(null);
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await sendEmailVerification(cred.user);
+        return true;
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code;
+        setAuthError(mapEmailAuthError(code));
+        return false;
+      }
+    },
+    [],
+  );
+
+  const sendResetPassword = useCallback(async (email: string): Promise<boolean> => {
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      return true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      setAuthError(mapEmailAuthError(code));
+      return false;
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    setAuthError(null);
+    if (!auth.currentUser) return false;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      setAuthError(mapEmailAuthError(code));
+      return false;
+    }
+  }, []);
+
   const signOutUser = useCallback(async () => {
     setAuthError(null);
     await signOut(auth);
   }, []);
+
+  const isAdmin = userRole !== null;
+  const permissions = useMemo(() => getRolePermissions(userRole), [userRole]);
 
   const value = useMemo<FirebaseContextValue>(
     () => ({
       user,
       authReady,
       isAdmin,
+      userRole,
+      permissions,
       adminCheckLoading,
       authError,
       signInWithGoogle,
+      signInWithEmail,
+      registerWithEmail,
+      sendResetPassword,
+      resendVerificationEmail,
       signOutUser,
     }),
-    [user, authReady, isAdmin, adminCheckLoading, authError, signInWithGoogle, signOutUser],
+    [
+      user,
+      authReady,
+      isAdmin,
+      userRole,
+      permissions,
+      adminCheckLoading,
+      authError,
+      signInWithGoogle,
+      signInWithEmail,
+      registerWithEmail,
+      sendResetPassword,
+      resendVerificationEmail,
+      signOutUser,
+    ],
   );
 
   return <FirebaseContext.Provider value={value}>{children}</FirebaseContext.Provider>;

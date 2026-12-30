@@ -4,17 +4,24 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  adminEmailSchema,
+  checkAdminMailRateLimit,
+  deliverAdminEmail,
+  verifyFirebaseAdminCaller,
+} from './server/adminEmailService.js';
+import {
   collaboratorSchema,
   deliverCollaboratorEmail,
-} from './server/collaboratorService.ts';
+} from './server/collaboratorService.js';
 import {
   checkRateLimit,
   deliverLeadEmail,
   getEmailConfigStatus,
+  getPublicConfigStatus,
   leadSchema,
   verifyEmailTransport,
-} from './server/leadService.ts';
-import { injectSeoMeta } from './src/config/seoRoutes.ts';
+} from './server/leadService.js';
+import { injectSeoMeta } from './src/config/seoRoutes.js';
 
 dotenv.config();
 
@@ -29,14 +36,35 @@ async function startServer() {
   app.set('trust proxy', 1);
 
   // Basic security headers compatible with embedded preview iframe
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const cleanPath = (req.path || '/').toLowerCase();
+    if (
+      cleanPath === '/admin' ||
+      cleanPath.startsWith('/admin/') ||
+      cleanPath === '/aprobar' ||
+      cleanPath.startsWith('/aprobar/') ||
+      cleanPath === '/portal' ||
+      cleanPath.startsWith('/portal/')
+    ) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
     next();
   });
 
-  // Public integration readiness endpoint (strictly non-secret diagnostics)
-  app.get('/api/config-status', (_req: Request, res: Response) => {
+  // Public integration readiness endpoint; detailed diagnostics require an authenticated admin token
+  app.get('/api/config-status', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+      res.json(getPublicConfigStatus());
+      return;
+    }
+    const authCheck = await verifyFirebaseAdminCaller(authHeader);
+    if (!authCheck.ok) {
+      res.json(getPublicConfigStatus());
+      return;
+    }
     const emailStatus = getEmailConfigStatus();
     res.json({
       emailConfigured: emailStatus.configured,
@@ -56,7 +84,7 @@ async function startServer() {
       req.ip ||
       'unknown';
 
-    if (!checkRateLimit(clientIp)) {
+    if (!(await checkRateLimit(clientIp))) {
       res.status(429).json({
         sent: false,
         code: 'RATE_LIMITED',
@@ -135,7 +163,7 @@ async function startServer() {
       req.ip ||
       'unknown';
 
-    if (!checkRateLimit(`collab:${clientIp}`)) {
+    if (!(await checkRateLimit(`collab:${clientIp}`))) {
       res.status(429).json({
         sent: false,
         message: 'Has realizado varias solicitudes en poco tiempo. Espera unos minutos.',
@@ -178,6 +206,44 @@ async function startServer() {
 
     const result = await deliverCollaboratorEmail(parsed.data);
     res.status(result.sent ? 200 : 502).json(result);
+  });
+
+  // Authenticated administrative email endpoint (invoices PDF, approval links, reminders)
+  app.post('/api/admin/send-email', express.json({ limit: '5mb' }), async (req: Request, res: Response) => {
+    const authCheck = await verifyFirebaseAdminCaller(req.headers.authorization);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ sent: false, code: 'UNAUTHORIZED', message: authCheck.message });
+      return;
+    }
+
+    if (!(await checkAdminMailRateLimit(authCheck.caller.uid))) {
+      res.status(429).json({
+        sent: false,
+        code: 'RATE_LIMITED',
+        message: 'Has enviado muchos correos en pocos minutos. Espera un momento antes de reintentar.',
+      });
+      return;
+    }
+
+    const parsed = adminEmailSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        sent: false,
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message || 'Revisa los datos del correo.',
+      });
+      return;
+    }
+
+    const result = await deliverAdminEmail(parsed.data);
+    const statusCode = result.sent
+      ? 200
+      : result.code === 'EMAIL_NOT_CONFIGURED'
+        ? 503
+        : result.code === 'INVALID_PDF' || result.code === 'PDF_TOO_LARGE'
+          ? 400
+          : 502;
+    res.status(statusCode).json(result);
   });
 
   // Default tight JSON parser for any future routes

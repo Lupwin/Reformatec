@@ -1,27 +1,34 @@
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  BarChart3,
   Building2,
   CalendarClock,
   CheckCircle2,
   Download,
   Euro,
+  ExternalLink,
+  FileText,
+  Home,
   Loader2,
   LogOut,
+  Menu,
   MessageSquareText,
   Palette,
   Paperclip,
   Plus,
   RefreshCw,
   Search,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
 import { type DocumentData, type QueryDocumentSnapshot } from 'firebase/firestore';
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SERVICE_OPTIONS } from '../config/site';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
@@ -47,6 +54,17 @@ import {
   type LeadRecord,
   type LeadStatus,
 } from '../services/leadsStore';
+import { fetchAdminCommercialProtections } from '../services/commercialProtectionsStore';
+import { fetchAdminContracts, fetchAdminContractTemplates } from '../services/contractsStore';
+import {
+  type CommercialProtectionRecord,
+  type ContractRecord,
+  type ContractTemplateRecord,
+  type ContractType,
+  getEffectiveContractExpiryState,
+  getEffectiveProtectionStatus,
+  hasValidMarcoContractForCollab,
+} from '../utils/contractTemplates';
 import {
   buildClientGroups,
   type ClientGroup,
@@ -66,24 +84,76 @@ import {
   loadWaTemplates,
   type WaTemplatesConfig,
 } from './admin/adminUtils';
+import {
+  CLIENT_ACCOUNT_TYPE_LABELS,
+  CLIENT_ACCOUNT_TYPE_OPTIONS,
+  CLIENT_ACCOUNT_TYPE_STYLES,
+  type ClientAccountRecord,
+  type ClientAccountType,
+  fetchAdminClientAccounts,
+  isB2BAccountType,
+} from '../services/clientAccountsStore';
+import { fetchAdminProperties, type PropertyRecord } from '../services/propertiesStore';
 import { AgendaView } from './admin/AgendaView';
 import { BillingView } from './admin/BillingView';
+import { ClientAccountModal } from './admin/ClientAccountModal';
 import { ClientDetailDrawer } from './admin/ClientDetailDrawer';
 import { CollabDetailDrawer } from './admin/CollabDetailDrawer';
+import { CommercialProtectionModal } from './admin/CommercialProtectionModal';
+import { ContractDetailDrawer } from './admin/ContractDetailDrawer';
+import { ContractGeneratorModal } from './admin/ContractGeneratorModal';
+import { ContractsView } from './admin/ContractsView';
 import { LeadDetailDrawer } from './admin/LeadDetailDrawer';
 import { PrintSheetModal } from './admin/PrintSheetModal';
+import { PropertiesView } from './admin/PropertiesView';
+import { PropertyModal } from './admin/PropertyModal';
 import { QuickCloseLeadModal } from './admin/QuickCloseLeadModal';
 import { RepeatLeadModal } from './admin/RepeatLeadModal';
 import { SiteConfigView } from './admin/SiteConfigView';
 import { TemplatesModal } from './admin/TemplatesModal';
 import { useFirebaseAuth } from './FirebaseProvider';
 import { useSiteConfig } from './SiteConfigProvider';
+import {
+  type AdminOperationalSettings,
+  DEFAULT_OPERATIONAL_SETTINGS,
+  fetchAdminOperationalSettings,
+  fetchPrivateCommissionConfig,
+} from '../services/adminSettingsStore';
+import { type CommissionConfig } from '../utils/commissions';
+import {
+  type ApprovalTokenRecord,
+  fetchAdminApprovalTokens,
+} from '../services/approvalsStore';
+import {
+  fetchAdminInvoices,
+  type InvoiceRecord,
+  type InvoiceSeries,
+} from '../services/invoicesStore';
+import {
+  fetchAdminPortalSubmissions,
+  type PortalSubmissionRecord,
+} from '../services/portalStore';
+import { AnalyticsView } from './admin/AnalyticsView';
+import { IssueInvoiceModal } from './admin/IssueInvoiceModal';
+import { PortalSubmissionsPanel } from './admin/PortalSubmissionsPanel';
+import { TeamAuditView } from './admin/TeamAuditView';
+import { WhiteLabelWizardModal } from './admin/WhiteLabelWizardModal';
 
 interface AdminPanelProps {
   onClose: () => void;
 }
 
-type AdminTab = 'hoy' | 'solicitudes' | 'clientes' | 'colaboradores' | 'facturacion' | 'web';
+type AdminTab =
+  | 'hoy'
+  | 'solicitudes'
+  | 'clientes'
+  | 'inmuebles'
+  | 'colaboradores'
+  | 'facturacion'
+  | 'contratos'
+  | 'analitica'
+  | 'equipo'
+  | 'web';
 
 const MAX_AUTO_LOAD_LEADS = 1000;
 
@@ -103,11 +173,30 @@ function formatMonthLabel(key: string): string {
 }
 
 export function AdminPanel({ onClose }: AdminPanelProps) {
-  const { user, authReady, isAdmin, adminCheckLoading, authError, signInWithGoogle, signOutUser } =
-    useFirebaseAuth();
+  const {
+    user,
+    authReady,
+    isAdmin,
+    userRole,
+    permissions,
+    adminCheckLoading,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+  } = useFirebaseAuth();
   const { config: siteConfig } = useSiteConfig();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('hoy');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen]);
   const todayIso = useMemo(() => getTodayMadridIso(), []);
 
   // WhatsApp editable templates
@@ -144,12 +233,58 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
   // Clients filters
   const [clientSearch, setClientSearch] = useState('');
-  const [clientFilter, setClientFilter] = useState<'todos' | 'recurrentes'>('todos');
+  const [clientFilter, setClientFilter] = useState<
+    'todos' | 'recurrentes' | 'b2b' | ClientAccountType
+  >('todos');
+
+  // Client Accounts (B2B/Particular) & Properties state
+  const [clientAccounts, setClientAccounts] = useState<ClientAccountRecord[]>([]);
+  const [properties, setProperties] = useState<PropertyRecord[]>([]);
+  const [loadingCrm, setLoadingCrm] = useState(false);
+
+  // Contracts & Commercial Protection (12m) state
+  const [contracts, setContracts] = useState<ContractRecord[]>([]);
+  const [contractTemplates, setContractTemplates] = useState<ContractTemplateRecord[]>([]);
+  const [protections, setProtections] = useState<CommercialProtectionRecord[]>([]);
+  const [loadingContracts, setLoadingContracts] = useState(false);
+  const [contractsError, setContractsError] = useState<string | null>(null);
 
   // Drawers & Modals
   const [selectedLead, setSelectedLead] = useState<LeadRecord | null>(null);
   const [selectedCollab, setSelectedCollab] = useState<CollaboratorRecord | null>(null);
   const [selectedClientKey, setSelectedClientKey] = useState<string | null>(null);
+  const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
+  const [accountModalState, setAccountModalState] = useState<{
+    account?: ClientAccountRecord | null;
+    prefill?: {
+      displayName?: string;
+      primaryEmail?: string;
+      primaryPhone?: string;
+      location?: string;
+      clientGroupKey?: string;
+      accountType?: ClientAccountType;
+    };
+  } | null>(null);
+  const [propertyModalState, setPropertyModalState] = useState<{
+    property?: PropertyRecord | null;
+    prefill?: {
+      clientAccountId?: string;
+      clientGroupKey?: string;
+      clientName?: string;
+      city?: string;
+      ownerName?: string;
+    };
+  } | null>(null);
+  const [generatorState, setGeneratorState] = useState<{
+    type?: ContractType;
+    collaboratorId?: string;
+    leadId?: string;
+  } | null>(null);
+  const [protectionModalState, setProtectionModalState] = useState<{
+    leadId?: string;
+    collaboratorId?: string;
+    record?: CommercialProtectionRecord | null;
+  } | null>(null);
   const [printLead, setPrintLead] = useState<LeadRecord | null>(null);
   const [quickCloseLead, setQuickCloseLead] = useState<LeadRecord | null>(null);
   const [repeatTarget, setRepeatTarget] = useState<{
@@ -157,8 +292,33 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     phone: string;
     email: string;
     location: string;
+    clientAccountId?: string;
+    propertyId?: string;
+    propertyLabel?: string;
+    clientGroupKey?: string;
   } | null>(null);
   const [showAddCollab, setShowAddCollab] = useState(false);
+  const [showWhiteLabelWizard, setShowWhiteLabelWizard] = useState(false);
+  const [opsSettings, setOpsSettings] = useState<AdminOperationalSettings>(
+    DEFAULT_OPERATIONAL_SETTINGS,
+  );
+  const [privateCommissionConfig, setPrivateCommissionConfig] = useState<CommissionConfig | null>(
+    null,
+  );
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [approvalTokens, setApprovalTokens] = useState<ApprovalTokenRecord[]>([]);
+  const [portalSubmissions, setPortalSubmissions] = useState<PortalSubmissionRecord[]>([]);
+  const loadedContractsRef = useRef(false);
+  const loadedCrmRef = useRef(false);
+  const loadedInvoicesRef = useRef(false);
+  const loadedPortalTokensRef = useRef(false);
+  const [invoiceModalState, setInvoiceModalState] = useState<{
+    series: InvoiceSeries;
+    prefillLead?: LeadRecord;
+    prefillCollab?: CollaboratorRecord;
+    rectifyInvoice?: InvoiceRecord;
+    draftInvoice?: InvoiceRecord;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -253,12 +413,101 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     }
   }, []);
 
+  const loadContractsData = useCallback(async () => {
+    setLoadingContracts(true);
+    setContractsError(null);
+    try {
+      const [cItems, tItems, pItems] = await Promise.all([
+        fetchAdminContracts(200),
+        fetchAdminContractTemplates(100),
+        fetchAdminCommercialProtections(200),
+      ]);
+      setContracts(cItems);
+      setContractTemplates(tItems);
+      setProtections(pItems);
+    } catch {
+      setContractsError('No se pudieron cargar los contratos y protecciones comerciales.');
+    } finally {
+      setLoadingContracts(false);
+    }
+  }, []);
+
+  const loadCrmData = useCallback(async () => {
+    setLoadingCrm(true);
+    try {
+      const [accItems, propItems] = await Promise.all([
+        fetchAdminClientAccounts(200),
+        fetchAdminProperties(300),
+      ]);
+      setClientAccounts(accItems);
+      setProperties(propItems);
+    } catch {
+      // Non-fatal warning so existing tabs remain usable
+      setContractsError((prev) => prev || 'No se pudieron cargar las cuentas e inmuebles.');
+    } finally {
+      setLoadingCrm(false);
+    }
+  }, []);
+
+  const loadCoreSettings = useCallback(async () => {
+    const [settingsRes, privComm] = await Promise.all([
+      fetchAdminOperationalSettings().catch(() => DEFAULT_OPERATIONAL_SETTINGS),
+      fetchPrivateCommissionConfig().catch(() => null),
+    ]);
+    setOpsSettings(settingsRes);
+    setWaTemplates(settingsRes.waTemplates);
+    if (privComm) setPrivateCommissionConfig(privComm);
+  }, []);
+
+  const loadInvoices = useCallback(async () => {
+    loadedInvoicesRef.current = true;
+    const invRes = await fetchAdminInvoices(250).catch(() => [] as InvoiceRecord[]);
+    setInvoices(invRes);
+  }, []);
+
+  const loadPortalAndTokens = useCallback(async () => {
+    loadedPortalTokensRef.current = true;
+    const [tokRes, subRes] = await Promise.all([
+      fetchAdminApprovalTokens(250).catch(() => [] as ApprovalTokenRecord[]),
+      fetchAdminPortalSubmissions(150).catch(() => [] as PortalSubmissionRecord[]),
+    ]);
+    setApprovalTokens(tokRes);
+    setPortalSubmissions(subRes);
+  }, []);
+
+  const loadExtraModules = useCallback(async () => {
+    await Promise.all([loadCoreSettings(), loadInvoices(), loadPortalAndTokens()]);
+  }, [loadCoreSettings, loadInvoices, loadPortalAndTokens]);
+
   useEffect(() => {
     if (isAdmin) {
       void loadLeads();
       void loadCollaborators();
+      void loadCoreSettings();
     }
-  }, [isAdmin, loadLeads, loadCollaborators]);
+  }, [isAdmin, loadLeads, loadCollaborators, loadCoreSettings]);
+
+  // Lazy-load heavier secondary modules only when the user opens a tab that uses them
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (
+      (activeTab === 'hoy' || activeTab === 'contratos' || activeTab === 'facturacion') &&
+      !loadedContractsRef.current
+    ) {
+      loadedContractsRef.current = true;
+      void loadContractsData();
+    }
+    if (activeTab === 'hoy' && !loadedPortalTokensRef.current) {
+      void loadPortalAndTokens();
+    }
+    if ((activeTab === 'clientes' || activeTab === 'inmuebles') && !loadedCrmRef.current) {
+      loadedCrmRef.current = true;
+      void loadCrmData();
+    }
+    if (activeTab === 'facturacion' && !loadedInvoicesRef.current) {
+      void loadInvoices();
+    }
+  }, [isAdmin, activeTab, loadContractsData, loadCrmData, loadInvoices, loadPortalAndTokens]);
 
   // Urgent badge count for Hoy tab
   const urgentCount = useMemo(() => {
@@ -282,8 +531,43 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       const ins = getInsuranceStatus(c);
       return ins.state === 'expired' || ins.state === 'expiring';
     }).length;
-    return staleNew + dueLead + dueCollab + unpaidWon + insuranceAlerts;
-  }, [leads, collaborators, todayIso]);
+    const contractAlerts =
+      contracts.filter((c) => {
+        const exp = getEffectiveContractExpiryState(c);
+        return (
+          exp === 'expiring' ||
+          exp === 'expired' ||
+          c.status === 'enviado' ||
+          c.status === 'pendiente_firma'
+        );
+      }).length +
+      protections.filter((p) => getEffectiveProtectionStatus(p) === 'proxima_vencer').length;
+    return staleNew + dueLead + dueCollab + unpaidWon + insuranceAlerts + contractAlerts;
+  }, [leads, collaborators, contracts, protections, todayIso]);
+
+  const contractAlertsCount = useMemo(() => {
+    const expiringOrPending = contracts.filter((c) => {
+      const exp = getEffectiveContractExpiryState(c);
+      return (
+        exp === 'expiring' ||
+        exp === 'expired' ||
+        c.status === 'enviado' ||
+        c.status === 'pendiente_firma'
+      );
+    }).length;
+    const missingMarco = collaborators.filter(
+      (c) => c.status === 'activo' && !hasValidMarcoContractForCollab(contracts, c.id),
+    ).length;
+    const expiringProtections = protections.filter(
+      (p) => getEffectiveProtectionStatus(p) === 'proxima_vencer',
+    ).length;
+    return expiringOrPending + missingMarco + expiringProtections;
+  }, [contracts, collaborators, protections]);
+
+  const selectedContract = useMemo(
+    () => (selectedContractId ? contracts.find((c) => c.id === selectedContractId) || null : null),
+    [selectedContractId, contracts],
+  );
 
   // Filter options
   const availableMonths = useMemo(() => {
@@ -428,6 +712,36 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
   // Global clients (intentionally NOT scoped by periodFilter)
   const allClients = useMemo(() => buildClientGroups(leads), [leads]);
+  const accountByClientKey = useMemo(() => {
+    const map = new Map<string, ClientAccountRecord>();
+    for (const acc of clientAccounts) {
+      if (acc.clientGroupKey) map.set(acc.clientGroupKey, acc);
+    }
+    return map;
+  }, [clientAccounts]);
+  const accountById = useMemo(() => {
+    const map = new Map<string, ClientAccountRecord>();
+    for (const acc of clientAccounts) map.set(acc.id, acc);
+    return map;
+  }, [clientAccounts]);
+  const findAccountForClient = useCallback(
+    (c: ClientGroup): ClientAccountRecord | null => {
+      const byKey = accountByClientKey.get(c.key);
+      if (byKey) return byKey;
+      for (const l of c.leads) {
+        if (l.clientAccountId) {
+          const found = accountById.get(l.clientAccountId);
+          if (found) return found;
+        }
+      }
+      return null;
+    },
+    [accountByClientKey, accountById],
+  );
+  const b2bAccountsCount = useMemo(
+    () => clientAccounts.filter((a) => isB2BAccountType(a.accountType)).length,
+    [clientAccounts],
+  );
   const recurringClientsCount = useMemo(
     () => allClients.filter((c) => c.leads.length >= 2).length,
     [allClients],
@@ -435,16 +749,38 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   const filteredClients = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
     return allClients.filter((c) => {
+      const acc = findAccountForClient(c);
       if (clientFilter === 'recurrentes' && c.leads.length < 2) return false;
+      else if (clientFilter === 'b2b' && (!acc || !isB2BAccountType(acc.accountType))) return false;
+      else if (
+        clientFilter !== 'todos' &&
+        clientFilter !== 'recurrentes' &&
+        clientFilter !== 'b2b'
+      ) {
+        if (clientFilter === 'particular') {
+          if (acc && acc.accountType !== 'particular') return false;
+        } else if (!acc || acc.accountType !== clientFilter) {
+          return false;
+        }
+      }
       if (q) {
-        const hay = [c.name, c.email, c.phone, c.location, ...c.leads.map((l) => l.referenceId)]
+        const hay = [
+          c.name,
+          acc?.displayName || '',
+          acc?.legalName || '',
+          acc?.taxId || '',
+          c.email,
+          c.phone,
+          c.location,
+          ...c.leads.map((l) => l.referenceId),
+        ]
           .join(' ')
           .toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [allClients, clientSearch, clientFilter]);
+  }, [allClients, clientSearch, clientFilter, findAccountForClient]);
 
   const selectedClient: ClientGroup | null = useMemo(
     () => (selectedClientKey ? allClients.find((c) => c.key === selectedClientKey) || null : null),
@@ -479,6 +815,11 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       return true;
     });
   }, [collaborators, collabSearch, collabStatusFilter, todayIso]);
+
+  const pendingPortalCount = useMemo(
+    () => portalSubmissions.filter((s) => s.status === 'pendiente').length,
+    [portalSubmissions],
+  );
 
   const clearLeadFilters = () => {
     setSearchQuery('');
@@ -568,127 +909,262 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const tabs: { id: AdminTab; label: string; icon: typeof CalendarClock; badge?: number }[] = [
-    { id: 'hoy', label: 'Hoy', icon: CalendarClock, badge: urgentCount > 0 ? urgentCount : undefined },
+    {
+      id: 'hoy',
+      label: 'Hoy',
+      icon: CalendarClock,
+      badge: urgentCount + pendingPortalCount > 0 ? urgentCount + pendingPortalCount : undefined,
+    },
     { id: 'solicitudes', label: 'Solicitudes', icon: Search, badge: leads.length || undefined },
-    { id: 'clientes', label: 'Clientes', icon: Users, badge: allClients.length || undefined },
+    { id: 'clientes', label: 'Clientes / B2B', icon: Users, badge: allClients.length || undefined },
+    { id: 'inmuebles', label: 'Inmuebles', icon: Home, badge: properties.length || undefined },
     {
       id: 'colaboradores',
       label: 'Colaboradores',
       icon: Building2,
       badge: collaborators.length || undefined,
     },
-    { id: 'facturacion', label: 'Facturación', icon: Euro },
-    { id: 'web', label: 'Web / Marca', icon: Palette },
+    { id: 'facturacion', label: 'Facturación', icon: Euro, badge: invoices.length || undefined },
+    {
+      id: 'contratos',
+      label: 'Contratos',
+      icon: FileText,
+      badge: contractAlertsCount > 0 ? contractAlertsCount : undefined,
+    },
+    { id: 'analitica', label: 'Analítica', icon: BarChart3 },
+    { id: 'equipo', label: 'Equipo y Auditoría', icon: Shield },
+    ...(permissions.canManageConfig
+      ? [{ id: 'web' as AdminTab, label: 'Web / Marca', icon: Palette }]
+      : []),
   ];
 
+  const activeTabMeta = tabs.find((t) => t.id === activeTab) || tabs[0];
+  const mobilePrimaryTabIds: AdminTab[] = ['hoy', 'solicitudes', 'clientes', 'contratos'];
+  const isMoreTabActive = !mobilePrimaryTabIds.includes(activeTab);
+
+  const handleSelectTab = (tabId: AdminTab) => {
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+  };
+
+  const handleRefreshAll = () => {
+    void loadLeads();
+    void loadCollaborators();
+    void loadContractsData();
+    void loadCrmData();
+    void loadExtraModules();
+  };
+
+  const isRefreshing = loadingLeads || loadingCollabs || loadingContracts || loadingCrm;
+
+  const renderSidebarContent = (showCloseButton = false) => (
+    <div className="flex h-full flex-col bg-white">
+      {/* Brand header */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#14263D]/8 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img
+            src={siteConfig.logoUrl}
+            alt={siteConfig.brandName}
+            className="h-9 w-auto max-w-[155px] object-contain"
+          />
+        </div>
+        {showCloseButton && (
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Cerrar menú"
+            className="cursor-pointer rounded-lg border border-[#14263D]/15 p-1.5 text-[#14263D] hover:bg-[#F5F6F7]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Navigation items */}
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Secciones del panel">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleSelectTab(tab.id)}
+              className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors ${
+                active
+                  ? 'bg-[#eef5fb] font-semibold text-[#005AA7]'
+                  : 'font-medium text-[#475569] hover:bg-[#F5F6F7] hover:text-[#14263D]'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${active ? 'text-[#005AA7]' : 'text-[#64748b]'}`}
+                />
+                <span className="truncate">{tab.label}</span>
+              </span>
+              {tab.badge !== undefined && (
+                <span
+                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    tab.id === 'hoy'
+                      ? 'bg-[#C69A57] text-[#14263D]'
+                      : tab.id === 'contratos'
+                        ? 'bg-[#fef2f2] text-[#9b1c1c]'
+                        : active
+                          ? 'bg-[#005AA7]/12 text-[#005AA7]'
+                          : 'bg-[#14263D]/8 text-[#475569]'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Account & footer links */}
+      <div className="space-y-1 border-t border-[#14263D]/10 px-3 py-3.5">
+        <p
+          className="truncate px-3 pb-1.5 text-[11px] font-medium text-[#64748b]"
+          title={user.email || ''}
+        >
+          {user.email}
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F5F6F7] hover:text-[#14263D]"
+        >
+          <ExternalLink className="h-4 w-4 shrink-0 text-[#64748b]" />
+          Ver web pública
+        </button>
+        <button
+          type="button"
+          onClick={() => void signOutUser()}
+          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#fef2f2] hover:text-[#9b1c1c]"
+        >
+          <LogOut className="h-4 w-4 shrink-0" />
+          Cerrar sesión
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-[#F5F6F7] text-[#14263D]">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#14263D]/12 bg-[#14263D] text-white print:hidden">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src={siteConfig.logoUrl} alt={siteConfig.brandName} className="h-8 w-auto bg-white p-1" />
-            <div>
-              <p className="text-sm font-bold leading-tight">Panel {siteConfig.brandName}</p>
-              <p className="text-[11px] text-white/70">{user.email}</p>
+    <div className="flex min-h-screen bg-[#F5F6F7] text-[#14263D]">
+      {/* Desktop Left Sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-[#14263D]/10 bg-white lg:block print:hidden">
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de administración"
+        >
+          <div
+            className="fixed inset-0 bg-[#0e1b2c]/50 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] border-r border-[#14263D]/10 bg-white shadow-2xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Compact Top Header */}
+        <header className="sticky top-0 z-30 border-b border-[#14263D]/10 bg-white/95 backdrop-blur-xs print:hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Abrir menú"
+                className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[#14263D]/15 bg-white p-2 text-[#14263D] hover:bg-[#F5F6F7] lg:hidden"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium text-[#64748b]">
+                  Administración · {siteConfig.brandName}
+                </p>
+                <h1 className="truncate text-lg font-bold leading-tight text-[#14263D]">
+                  {activeTabMeta.label}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTemplatesModal(true)}
+                title="Plantillas WhatsApp"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#14263D]/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14263D] hover:bg-[#F5F6F7] sm:px-3"
+              >
+                <MessageSquareText className="h-3.5 w-3.5 text-[#005AA7]" />
+                <span className="hidden sm:inline">Plantillas WA</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                disabled={isRefreshing}
+                title="Actualizar datos"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#14263D]/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14263D] hover:bg-[#F5F6F7] disabled:opacity-60 sm:px-3"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Actualizar</span>
+              </button>
+              <PWAInstallButton className="hidden rounded-lg sm:inline-flex" />
+              <button
+                type="button"
+                onClick={onClose}
+                className="hidden cursor-pointer items-center gap-1.5 rounded-lg border border-[#14263D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#14263D] hover:bg-[#F5F6F7] sm:inline-flex"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-[#64748b]" />
+                Web pública
+              </button>
             </div>
           </div>
+        </header>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowTemplatesModal(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
-            >
-              <MessageSquareText className="h-3.5 w-3.5" />
-              Plantillas WA
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void loadLeads();
-                void loadCollaborators();
-              }}
-              disabled={loadingLeads || loadingCollabs}
-              className="inline-flex cursor-pointer items-center gap-1.5 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingLeads || loadingCollabs ? 'animate-spin' : ''}`}
-              />
-              Actualizar
-            </button>
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              className="inline-flex cursor-pointer items-center gap-1.5 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Salir
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex cursor-pointer items-center gap-1.5 bg-[#C69A57] px-3 py-1.5 text-xs font-semibold text-[#14263D] hover:bg-[#d5aa68]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Web
-            </button>
-          </div>
-        </div>
-
-        {/* Navigation tabs */}
-        <nav className="mx-auto flex max-w-7xl overflow-x-auto px-4 sm:px-6" aria-label="Secciones del panel">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[#C69A57] bg-white/10 text-white'
-                    : 'border-transparent text-white/70 hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {tab.label}
-                {tab.badge !== undefined && (
-                  <span
-                    className={`px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                      tab.id === 'hoy'
-                        ? 'bg-[#C69A57] text-[#14263D]'
-                        : 'bg-white/15 text-white'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 print:hidden">
-        {/* Toast feedback */}
-        {toast && (
-          <div className="mb-4 flex items-center justify-between gap-3 border border-[#15803d]/30 bg-[#f4fbf6] px-4 py-2.5 text-xs font-semibold text-[#15803d]">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8 print:hidden">
+          {/* Toast feedback (floating above drawers) */}
+          {toast && (
+          <div className="fixed bottom-5 right-5 z-[60] flex max-w-md items-center justify-between gap-3 border border-[#15803d]/40 bg-[#f4fbf6] px-4 py-3 text-xs font-semibold text-[#15803d] shadow-lg">
             <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               {toast}
             </span>
-            <button type="button" onClick={() => setToast(null)} className="cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Cerrar notificación"
+              className="cursor-pointer p-0.5 hover:bg-[#15803d]/10"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
+        {userRole === 'lectura' && (
+          <div className="mb-4 flex items-center gap-2 border border-[#14263D]/20 bg-[#F5F6F7] px-4 py-2.5 text-xs font-medium text-[#14263D]">
+            <Shield className="h-4 w-4 shrink-0 text-[#5a6470]" />
+            <span>
+              Modo de solo lectura: puedes consultar la información, pero no guardar cambios ni
+              emitir documentos con este rol.
+            </span>
+          </div>
+        )}
+
         {/* Load errors */}
-        {(leadsError || collabsError) && (
+        {(leadsError || collabsError || contractsError) && (
           <div className="mb-4 border border-[#9b1c1c]/25 bg-[#fef2f2] px-4 py-3 text-xs font-semibold text-[#9b1c1c]">
-            {leadsError || collabsError}
+            {leadsError || collabsError || contractsError}
           </div>
         )}
 
@@ -725,12 +1201,31 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         )}
 
         {activeTab === 'hoy' && (
-          <AgendaView
-            leads={leads}
-            collaborators={collaborators}
-            onOpenLead={setSelectedLead}
-            onOpenCollab={setSelectedCollab}
-          />
+          <>
+            <PortalSubmissionsPanel
+              submissions={portalSubmissions}
+              canEditOps={permissions.canEditOps}
+              onOpenLeadById={(leadId) => {
+                const found = leads.find((l) => l.id === leadId);
+                if (found) setSelectedLead(found);
+              }}
+              onUpdated={() => void loadPortalAndTokens()}
+              onNotify={showToast}
+            />
+            <AgendaView
+              leads={leads}
+              collaborators={collaborators}
+              contracts={contracts}
+              protections={protections}
+              portalSubmissions={portalSubmissions}
+              approvalTokens={approvalTokens}
+              opsSettings={opsSettings}
+              onOpenLead={setSelectedLead}
+              onOpenCollab={setSelectedCollab}
+              onOpenContract={(c) => setSelectedContractId(c.id)}
+              onOpenContractsTab={() => setActiveTab('contratos')}
+            />
+          </>
         )}
 
         {activeTab === 'solicitudes' && (
@@ -985,6 +1480,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                             <div className="font-medium text-[#14263D]">{lead.serviceType}</div>
                             <div className="text-[11px] text-[#5a6470]">
                               {lead.location}
+                              {lead.propertyLabel ? ` · ${lead.propertyLabel}` : ''}
                               {lead.source ? ` · ${lead.source}` : ''}
                             </div>
                           </td>
@@ -1033,7 +1529,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                             {lead.commissionStatus && (
                               <div className="text-[10px] text-[#5a6470]">
                                 {COMMISSION_STATUS_LABELS[lead.commissionStatus]}
-                                {lead.commissionBillingType === 'efectivo' ? ' · Efect.' : ''}
+                                {lead.commissionBillingType === 'efectivo' ? ' · Histórico s/f' : ''}
                               </div>
                             )}
                           </td>
@@ -1049,33 +1545,46 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
         {activeTab === 'clientes' && (
           <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="border border-[#14263D]/12 bg-white p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6470]">
                   Clientes únicos
                 </p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{allClients.length}</p>
                 <p className="mt-0.5 text-[11px] text-[#5a6470]">
-                  Totales sobre solicitudes cargadas ({leads.length})
+                  {recurringClientsCount} recurrentes (2+ obras)
                 </p>
               </div>
-              <div className="border border-[#14263D]/12 bg-white p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6470]">
-                  Clientes recurrentes (2+ reformas)
+              <div className="border border-[#14263D]/20 bg-[#eef2f6] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#14263D]">
+                  Valor contratado
+                </p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-[#14263D]">
+                  {formatEur(allClients.reduce((s, c) => s + c.totalContracted, 0))}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#5a6470] tabular-nums">
+                  Presup.: {formatEur(allClients.reduce((s, c) => s + c.totalQuoted, 0))}
+                </p>
+              </div>
+              <div className="border border-[#005AA7]/25 bg-[#f4f8fc] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#005AA7]">
+                  Cobrado colaboradores
                 </p>
                 <p className="mt-1 text-2xl font-bold tabular-nums text-[#005AA7]">
-                  {recurringClientsCount}
+                  {formatEur(allClients.reduce((s, c) => s + c.totalCollabCollected, 0))}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#5a6470]">Mayor confianza y cierre</p>
+                <p className="mt-0.5 text-[11px] text-[#5a6470]">Pagos reales registrados</p>
               </div>
               <div className="border border-[#C69A57]/40 bg-[#faf7f1] p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8a6328]">
-                  Comisión confirmada global
+                  Comisión generada
                 </p>
                 <p className="mt-1 text-2xl font-bold tabular-nums text-[#14263D]">
                   {formatEur(allClients.reduce((s, c) => s + c.totalCommissionConfirmed, 0))}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#8a6328]">Solo obras ganadas</p>
+                <p className="mt-0.5 text-[11px] tabular-nums text-[#8a6328]">
+                  Devengada: {formatEur(allClients.reduce((s, c) => s + c.totalAccruedCommission, 0))}
+                </p>
               </div>
             </div>
 
@@ -1093,104 +1602,215 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 </div>
                 <select
                   value={clientFilter}
-                  onChange={(e) => setClientFilter(e.target.value as 'todos' | 'recurrentes')}
+                  onChange={(e) => setClientFilter(e.target.value as typeof clientFilter)}
                   className="border border-[#14263D]/20 bg-white px-2.5 py-2 text-xs font-medium"
                 >
                   <option value="todos">Todos los clientes</option>
                   <option value="recurrentes">Solo recurrentes (2+)</option>
+                  <option value="b2b">Cuentas profesionales (B2B · {b2bAccountsCount})</option>
+                  {CLIENT_ACCOUNT_TYPE_OPTIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {CLIENT_ACCOUNT_TYPE_LABELS[t]}
+                    </option>
+                  ))}
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={() => exportClientsToCsv(filteredClients, siteConfig.brandName)}
-                disabled={filteredClients.length === 0}
-                className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Exportar clientes CSV
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountModalState({ prefill: { accountType: 'inmobiliaria' } })}
+                  className="inline-flex cursor-pointer items-center gap-1.5 border border-[#005AA7]/35 bg-[#e6f0fa] px-3 py-2 text-xs font-semibold text-[#005AA7] hover:bg-[#d8e8f8]"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  Nueva cuenta B2B
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportClientsToCsv(filteredClients, siteConfig.brandName)}
+                  disabled={filteredClients.length === 0}
+                  className="inline-flex cursor-pointer items-center gap-1.5 bg-[#14263D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1e3756] disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar CSV
+                </button>
+              </div>
             </div>
 
+            {b2bAccountsCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border border-[#005AA7]/20 bg-[#f4f8fc] px-4 py-2.5 text-xs">
+                <span className="font-bold text-[#005AA7]">
+                  Cuentas registradas ({clientAccounts.length}):
+                </span>
+                {clientAccounts.slice(0, 8).map((acc) => (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => setAccountModalState({ account: acc })}
+                    className={`cursor-pointer border px-2 py-0.5 text-[11px] font-semibold hover:opacity-80 ${CLIENT_ACCOUNT_TYPE_STYLES[acc.accountType]}`}
+                  >
+                    {acc.displayName} ({CLIENT_ACCOUNT_TYPE_LABELS[acc.accountType]})
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="overflow-x-auto border border-[#14263D]/12 bg-white">
-              <table className="w-full min-w-[720px] text-left text-xs">
+              <table className="w-full min-w-[900px] text-left text-xs">
                 <thead className="border-b border-[#14263D]/12 bg-[#F5F6F7] text-[11px] font-semibold uppercase tracking-wide text-[#5a6470]">
                   <tr>
-                    <th className="px-4 py-3">Cliente</th>
+                    <th className="px-4 py-3">Cliente / Cuenta</th>
                     <th className="px-4 py-3">Contacto</th>
                     <th className="px-4 py-3">Última zona</th>
-                    <th className="px-4 py-3 text-center">Reformas</th>
+                    <th className="px-4 py-3 text-center">Obras / Inm.</th>
                     <th className="px-4 py-3 text-right">Presupuestado</th>
-                    <th className="px-4 py-3 text-right">Comisión conf.</th>
+                    <th className="px-4 py-3 text-right">Contratado</th>
+                    <th className="px-4 py-3 text-right">Cobrado colab.</th>
+                    <th className="px-4 py-3 text-right">Comisión gen.</th>
                     <th className="px-4 py-3 text-right">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#14263D]/10">
                   {filteredClients.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-[#5a6470]">
+                      <td colSpan={9} className="px-4 py-12 text-center text-[#5a6470]">
                         No se encontraron clientes.
                       </td>
                     </tr>
                   ) : (
-                    filteredClients.map((client) => (
-                      <tr
-                        key={client.key}
-                        onClick={() => setSelectedClientKey(client.key)}
-                        className="cursor-pointer transition-colors hover:bg-[#F5F6F7]"
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-[#14263D]">{client.name}</div>
-                          <div className="text-[11px] text-[#5a6470]">
-                            Última: {formatShortDate(client.latestDate)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-[#333333]">
-                          <div>{client.phone}</div>
-                          <div className="text-[11px] text-[#5a6470]">{client.email}</div>
-                        </td>
-                        <td className="px-4 py-3 text-[#333333]">{client.location}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span
-                            className={`inline-block border px-2 py-0.5 font-bold tabular-nums ${
-                              client.leads.length >= 2
-                                ? 'border-[#005AA7]/30 bg-[#e6f0fa] text-[#005AA7]'
-                                : 'border-[#14263D]/15 bg-[#F5F6F7] text-[#14263D]'
-                            }`}
-                          >
-                            {client.leads.length}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-[#333333]">
-                          {formatEur(client.totalQuoted)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#14263D]">
-                          {formatEur(client.totalCommissionConfirmed)}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRepeatTarget({
-                                name: client.name,
-                                phone: client.phone,
-                                email: client.email,
-                                location: client.location,
-                              });
-                            }}
-                            className="inline-flex cursor-pointer items-center gap-1 border border-[#005AA7]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#005AA7] hover:bg-[#e6f0fa]"
-                          >
-                            <Plus className="h-3 w-3" />
-                            Nueva
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                    filteredClients.map((client) => {
+                      const acc = findAccountForClient(client);
+                      const propCount = properties.filter(
+                        (p) =>
+                          (acc && p.clientAccountId === acc.id) ||
+                          (p.clientGroupKey && p.clientGroupKey === client.key),
+                      ).length;
+                      return (
+                        <tr
+                          key={client.key}
+                          onClick={() => setSelectedClientKey(client.key)}
+                          className="cursor-pointer transition-colors hover:bg-[#F5F6F7]"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-[#14263D]">
+                                {acc?.displayName || client.name}
+                              </span>
+                              {acc && (
+                                <span
+                                  className={`border px-1.5 py-0.5 text-[9px] font-bold ${CLIENT_ACCOUNT_TYPE_STYLES[acc.accountType]}`}
+                                >
+                                  {CLIENT_ACCOUNT_TYPE_LABELS[acc.accountType]}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#5a6470]">
+                              Última: {formatShortDate(client.latestDate)}
+                              {acc?.taxId ? ` · ${acc.taxId}` : ''}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-[#333333]">
+                            <div>{acc?.primaryPhone || client.phone}</div>
+                            <div className="text-[11px] text-[#5a6470]">
+                              {acc?.primaryEmail || client.email}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-[#333333]">
+                            {acc?.location || client.location}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="inline-flex items-center gap-1">
+                              <span
+                                className={`inline-block border px-2 py-0.5 font-bold tabular-nums ${
+                                  client.leads.length >= 2
+                                    ? 'border-[#005AA7]/30 bg-[#e6f0fa] text-[#005AA7]'
+                                    : 'border-[#14263D]/15 bg-[#F5F6F7] text-[#14263D]'
+                                }`}
+                              >
+                                {client.leads.length}
+                              </span>
+                              {propCount > 0 && (
+                                <span
+                                  title="Inmuebles registrados"
+                                  className="inline-flex items-center gap-0.5 border border-[#C69A57]/40 bg-[#faf7f1] px-1.5 py-0.5 text-[10px] font-semibold text-[#8a6328]"
+                                >
+                                  <Home className="h-2.5 w-2.5" />
+                                  {propCount}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#333333]">
+                            {formatEur(client.totalQuoted)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#14263D]">
+                            {formatEur(client.totalContracted)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#005AA7]">
+                            {formatEur(client.totalCollabCollected)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#14263D]">
+                            <div>{formatEur(client.totalCommissionConfirmed)}</div>
+                            {client.totalAccruedCommission > 0 && (
+                              <div className="text-[10px] font-normal text-[#8a6328]">
+                                Dev.: {formatEur(client.totalAccruedCommission)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRepeatTarget({
+                                  name: acc?.displayName || client.name,
+                                  phone: acc?.primaryPhone || client.phone,
+                                  email: acc?.primaryEmail || client.email,
+                                  location: acc?.location || client.location,
+                                  clientAccountId: acc?.id,
+                                  clientGroupKey: client.key,
+                                });
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 border border-[#005AA7]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#005AA7] hover:bg-[#e6f0fa]"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Nueva
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
+        )}
+
+        {activeTab === 'inmuebles' && (
+          <PropertiesView
+            properties={properties}
+            accounts={clientAccounts}
+            leads={leads}
+            brandName={siteConfig.brandName}
+            onAddProperty={() => setPropertyModalState({})}
+            onEditProperty={(prop) => setPropertyModalState({ property: prop })}
+            onCreateProjectForProperty={(prop) => {
+              const linkedAcc = prop.clientAccountId
+                ? accountById.get(prop.clientAccountId)
+                : undefined;
+              setRepeatTarget({
+                name: linkedAcc?.displayName || prop.clientName || prop.ownerName || prop.label,
+                phone: linkedAcc?.primaryPhone || prop.ownerContact || '',
+                email: linkedAcc?.primaryEmail || '',
+                location: prop.city,
+                clientAccountId: prop.clientAccountId,
+                propertyId: prop.id,
+                propertyLabel: `${prop.propertyCode} · ${prop.label}`,
+                clientGroupKey: prop.clientGroupKey,
+              });
+            }}
+            onOpenLead={setSelectedLead}
+          />
         )}
 
         {activeTab === 'colaboradores' && (
@@ -1320,9 +1940,14 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                             >
                               {COLLABORATOR_STATUS_LABELS[c.status]}
                             </span>
-                            {c.defaultCommissionPercent !== undefined && (
+                            {(c.defaultFixedFee !== undefined ||
+                              c.defaultCommissionPercent !== undefined) && (
                               <div className="mt-0.5 text-[10px] text-[#5a6470] tabular-nums">
-                                Hab.: {c.defaultCommissionPercent}%
+                                Hab.:{' '}
+                                {c.defaultFixedFee !== undefined ? `${c.defaultFixedFee} € + ` : ''}
+                                {c.defaultCommissionPercent !== undefined
+                                  ? `${c.defaultCommissionPercent}%`
+                                  : '—'}
                               </div>
                             )}
                           </td>
@@ -1348,6 +1973,17 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           <BillingView
             leads={leads}
             collaborators={collaborators}
+            contracts={contracts}
+            invoices={invoices}
+            opsSettings={opsSettings}
+            canManageBilling={permissions.canManageBilling}
+            onNewInvoice={() => setInvoiceModalState({ series: 'ordinaria' })}
+            onEditDraft={(inv) => setInvoiceModalState({ series: inv.series, draftInvoice: inv })}
+            onRectifyInvoice={(inv) =>
+              setInvoiceModalState({ series: 'rectificativa', rectifyInvoice: inv })
+            }
+            onInvoicesChanged={() => void loadInvoices()}
+            onNotify={showToast}
             onOpenLead={setSelectedLead}
             onLeadUpdated={(next) => {
               setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)));
@@ -1356,18 +1992,101 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           />
         )}
 
-        {activeTab === 'web' && (
-          <SiteConfigView
+        {activeTab === 'contratos' && (
+          <ContractsView
+            contracts={contracts}
+            templates={contractTemplates}
+            protections={protections}
+            collaborators={collaborators}
+            leads={leads}
+            loading={loadingContracts}
+            adminEmail={user.email || ''}
+            onReload={loadContractsData}
+            onOpenGenerator={(opts) => setGeneratorState(opts || {})}
+            onOpenContract={(c) => setSelectedContractId(c.id)}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'analitica' && (
+          <AnalyticsView leads={leads} collaborators={collaborators} />
+        )}
+
+        {activeTab === 'equipo' && userRole && (
+          <TeamAuditView
+            currentEmail={user.email || ''}
+            currentRole={userRole}
+            permissions={permissions}
             onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'web' && permissions.canManageConfig && (
+          <SiteConfigView
+            actorEmail={user.email || ''}
+            actorRole={userRole || ''}
+            onNotify={showToast}
+            onOpenWhiteLabelWizard={() => setShowWhiteLabelWizard(true)}
             onDataPurged={() => {
               setSelectedLead(null);
               setSelectedCollab(null);
+              setSelectedContractId(null);
               void loadLeads();
               void loadCollaborators();
+              void loadContractsData();
+              void loadExtraModules();
             }}
           />
         )}
-      </main>
+        </main>
+      </div>
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="Navegación rápida móvil"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#14263D]/10 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden print:hidden"
+      >
+        {(
+          [
+            { id: 'hoy' as AdminTab, label: 'Hoy', icon: CalendarClock },
+            { id: 'solicitudes' as AdminTab, label: 'Solicitudes', icon: Search },
+            { id: 'clientes' as AdminTab, label: 'Clientes', icon: Users },
+            { id: 'contratos' as AdminTab, label: 'Contratos', icon: FileText },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectTab(item.id)}
+              className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-semibold transition-colors ${
+                active ? 'text-[#005AA7]' : 'text-[#64748b]'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="truncate">{item.label}</span>
+              {item.id === 'hoy' && urgentCount + pendingPortalCount > 0 && (
+                <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#C69A57]" />
+              )}
+              {item.id === 'contratos' && contractAlertsCount > 0 && (
+                <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#9b1c1c]" />
+              )}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-semibold transition-colors ${
+            isMoreTabActive ? 'text-[#005AA7]' : 'text-[#64748b]'
+          }`}
+        >
+          <Menu className="h-4 w-4" />
+          <span>Más</span>
+        </button>
+      </nav>
 
       {/* Modals & Drawers */}
       {selectedLead && (
@@ -1375,6 +2094,26 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           lead={selectedLead}
           collaborators={collaborators}
           waTemplates={waTemplates}
+          accounts={clientAccounts}
+          properties={properties}
+          contracts={contracts}
+          protections={protections}
+          adminEmail={user?.email || undefined}
+          userRole={userRole || 'admin'}
+          opsSettings={opsSettings}
+          approvalTokens={approvalTokens}
+          onTokenCreated={() => void loadExtraModules()}
+          onIssueInvoice={(l, c) =>
+            setInvoiceModalState({
+              series: 'ordinaria',
+              prefillLead: l,
+              prefillCollab: c,
+            })
+          }
+          onCollabUpdated={(next) => {
+            setCollaborators((prev) => prev.map((c) => (c.id === next.id ? next : c)));
+          }}
+          onNotify={showToast}
           onUpdated={(next) => {
             setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)));
             setSelectedLead(next);
@@ -1391,12 +2130,28 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               phone: lead.phone,
               email: lead.email,
               location: lead.location,
+              clientAccountId: lead.clientAccountId,
+              propertyId: lead.propertyId,
+              propertyLabel: lead.propertyLabel,
             });
           }}
           onOpenQuickClose={(lead) => {
             setSelectedLead(null);
             setQuickCloseLead(lead);
           }}
+          onCreatePropertyForLead={(lead) => {
+            setPropertyModalState({
+              prefill: {
+                clientAccountId: lead.clientAccountId,
+                clientName: lead.name,
+                city: lead.location,
+                ownerName: lead.name,
+              },
+            });
+          }}
+          onOpenContract={(c) => setSelectedContractId(c.id)}
+          onGenerateContract={(opts) => setGeneratorState(opts)}
+          onOpenProtection={(opts) => setProtectionModalState(opts)}
           onClose={() => setSelectedLead(null)}
         />
       )}
@@ -1406,6 +2161,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           collab={selectedCollab}
           leads={leads}
           waTemplates={waTemplates}
+          contracts={contracts}
           onUpdated={(next) => {
             setCollaborators((prev) => prev.map((c) => (c.id === next.id ? next : c)));
             setSelectedCollab(next);
@@ -1419,6 +2175,12 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             setSelectedCollab(null);
             setSelectedLead(lead);
           }}
+          onOpenContract={(c) => setSelectedContractId(c.id)}
+          onGenerateContract={(collab) =>
+            setGeneratorState({ type: 'contrato_marco', collaboratorId: collab.id })
+          }
+          onNotify={showToast}
+          publicBaseUrl={opsSettings.publicBaseUrl}
           onClose={() => setSelectedCollab(null)}
         />
       )}
@@ -1426,19 +2188,166 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       {selectedClient && (
         <ClientDetailDrawer
           client={selectedClient}
+          account={findAccountForClient(selectedClient)}
+          properties={properties}
+          contracts={contracts}
+          protections={protections}
           onOpenLead={(lead) => {
             setSelectedClientKey(null);
             setSelectedLead(lead);
           }}
+          onOpenContract={(c) => setSelectedContractId(c.id)}
           onOpenRepeat={(client) => {
+            const acc = findAccountForClient(client);
             setRepeatTarget({
-              name: client.name,
-              phone: client.phone,
-              email: client.email,
-              location: client.location,
+              name: acc?.displayName || client.name,
+              phone: acc?.primaryPhone || client.phone,
+              email: acc?.primaryEmail || client.email,
+              location: acc?.location || client.location,
+              clientAccountId: acc?.id,
+              clientGroupKey: client.key,
+            });
+          }}
+          onCreateAccount={(client) =>
+            setAccountModalState({
+              prefill: {
+                displayName: client.name,
+                primaryEmail: client.email,
+                primaryPhone: client.phone,
+                location: client.location,
+                clientGroupKey: client.key,
+                accountType: 'particular',
+              },
+            })
+          }
+          onEditAccount={(acc) => setAccountModalState({ account: acc })}
+          onAddProperty={(client, acc) =>
+            setPropertyModalState({
+              prefill: {
+                clientAccountId: acc?.id,
+                clientGroupKey: client.key,
+                clientName: acc?.displayName || client.name,
+                city: acc?.location || client.location,
+              },
+            })
+          }
+          onEditProperty={(prop) => setPropertyModalState({ property: prop })}
+          onCreateProjectForProperty={(prop, client) => {
+            const acc = findAccountForClient(client);
+            setRepeatTarget({
+              name: acc?.displayName || client.name,
+              phone: acc?.primaryPhone || client.phone,
+              email: acc?.primaryEmail || client.email,
+              location: prop.city,
+              clientAccountId: prop.clientAccountId || acc?.id,
+              propertyId: prop.id,
+              propertyLabel: `${prop.propertyCode} · ${prop.label}`,
+              clientGroupKey: client.key,
             });
           }}
           onClose={() => setSelectedClientKey(null)}
+        />
+      )}
+
+      {accountModalState && (
+        <ClientAccountModal
+          existingAccounts={clientAccounts}
+          account={accountModalState.account}
+          prefill={accountModalState.prefill}
+          adminEmail={user.email || ''}
+          onSaved={(saved) => {
+            setAccountModalState(null);
+            showToast(`Cuenta ${saved.accountNumber} guardada (${saved.displayName}).`);
+            void loadCrmData();
+          }}
+          onDeleted={(accountId) => {
+            setClientAccounts((prev) => prev.filter((a) => a.id !== accountId));
+            setAccountModalState(null);
+            showToast('Cuenta eliminada.');
+          }}
+          onClose={() => setAccountModalState(null)}
+        />
+      )}
+
+      {propertyModalState && (
+        <PropertyModal
+          existingProperties={properties}
+          accounts={clientAccounts}
+          property={propertyModalState.property}
+          prefill={propertyModalState.prefill}
+          adminEmail={user.email || ''}
+          onSaved={(saved) => {
+            setPropertyModalState(null);
+            showToast(`Inmueble ${saved.propertyCode} guardado (${saved.label}).`);
+            void loadCrmData();
+          }}
+          onDeleted={(propertyId) => {
+            setProperties((prev) => prev.filter((p) => p.id !== propertyId));
+            setPropertyModalState(null);
+            showToast('Inmueble eliminado.');
+          }}
+          onClose={() => setPropertyModalState(null)}
+        />
+      )}
+
+      {selectedContract && (
+        <ContractDetailDrawer
+          contract={selectedContract}
+          allContracts={contracts}
+          collaborators={collaborators}
+          adminEmail={user.email || ''}
+          approvalTokens={approvalTokens}
+          opsSettings={opsSettings}
+          onTokenCreated={() => void loadExtraModules()}
+          onNotify={showToast}
+          onUpdated={(msg) => {
+            if (msg) showToast(msg);
+            void loadContractsData();
+          }}
+          onDeleted={(contractId) => {
+            setContracts((prev) => prev.filter((c) => c.id !== contractId));
+            setSelectedContractId(null);
+            showToast('Contrato eliminado.');
+          }}
+          onClose={() => setSelectedContractId(null)}
+        />
+      )}
+
+      {generatorState && (
+        <ContractGeneratorModal
+          existingContracts={contracts}
+          templates={contractTemplates}
+          collaborators={collaborators}
+          leads={leads}
+          adminEmail={user.email || ''}
+          initialType={generatorState.type}
+          initialCollaboratorId={generatorState.collaboratorId}
+          initialLeadId={generatorState.leadId}
+          onCreated={(_contractId, contractNumber) => {
+            setGeneratorState(null);
+            showToast(`Documento ${contractNumber} generado.`);
+            void loadContractsData();
+          }}
+          onClose={() => setGeneratorState(null)}
+        />
+      )}
+
+      {protectionModalState && (
+        <CommercialProtectionModal
+          existingProtections={protections}
+          protection={protectionModalState.record || null}
+          collaborators={collaborators}
+          leads={leads}
+          contracts={contracts}
+          adminEmail={user.email || ''}
+          initialLeadId={protectionModalState.leadId}
+          initialCollaboratorId={protectionModalState.collaboratorId}
+          onSaved={() => {
+            setProtectionModalState(null);
+            showToast('Protección comercial guardada.');
+            void loadContractsData();
+          }}
+          onClose={() => setProtectionModalState(null)}
         />
       )}
 
@@ -1448,6 +2357,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         <QuickCloseLeadModal
           lead={quickCloseLead}
           collaborators={collaborators}
+          adminEmail={user?.email || undefined}
           onClosed={(updated) => {
             setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
             setQuickCloseLead(null);
@@ -1460,9 +2370,29 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       {repeatTarget && (
         <RepeatLeadModal
           initialClient={repeatTarget}
+          properties={properties.filter((p) => {
+            if (repeatTarget.propertyId && p.id === repeatTarget.propertyId) return true;
+            if (repeatTarget.clientAccountId && p.clientAccountId === repeatTarget.clientAccountId)
+              return true;
+            if (repeatTarget.clientGroupKey && p.clientGroupKey === repeatTarget.clientGroupKey)
+              return true;
+            return !repeatTarget.clientAccountId && !repeatTarget.clientGroupKey;
+          })}
+          previousCollaborators={(() => {
+            const matched = leads.filter(
+              (l) =>
+                (repeatTarget.clientAccountId &&
+                  l.clientAccountId === repeatTarget.clientAccountId) ||
+                (repeatTarget.email &&
+                  l.email.toLowerCase() === repeatTarget.email.toLowerCase()),
+            );
+            return Array.from(
+              new Set(matched.map((l) => l.collaboratorName?.trim()).filter(Boolean) as string[]),
+            );
+          })()}
           onCreated={(refId) => {
             setRepeatTarget(null);
-            showToast(`Nueva solicitud creada: ${refId}`);
+            showToast(`Nuevo proyecto creado: ${refId}`);
             void loadLeads();
           }}
           onClose={() => setRepeatTarget(null)}
@@ -1472,9 +2402,10 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       {showTemplatesModal && (
         <TemplatesModal
           templates={waTemplates}
+          canEditOps={permissions.canEditOps}
           onSave={(next) => {
             setWaTemplates(next);
-            showToast('Plantillas de WhatsApp guardadas en este navegador.');
+            showToast('Plantillas de WhatsApp guardadas para todo el equipo.');
           }}
           onClose={() => setShowTemplatesModal(false)}
         />
@@ -1488,6 +2419,42 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             void loadCollaborators();
           }}
           onClose={() => setShowAddCollab(false)}
+        />
+      )}
+
+      {showWhiteLabelWizard && (
+        <WhiteLabelWizardModal
+          settings={opsSettings}
+          onSettingsSaved={(next) => {
+            setOpsSettings(next);
+            showToast('Configuración de marca blanca guardada.');
+          }}
+          onClose={() => setShowWhiteLabelWizard(false)}
+        />
+      )}
+
+      {invoiceModalState && (
+        <IssueInvoiceModal
+          series={invoiceModalState.series}
+          prefillLead={invoiceModalState.prefillLead}
+          prefillCollab={invoiceModalState.prefillCollab}
+          rectifyInvoice={invoiceModalState.rectifyInvoice}
+          draftInvoice={invoiceModalState.draftInvoice}
+          defaultVatRate={
+            privateCommissionConfig?.defaultVatRate ?? siteConfig.commissionConfig?.defaultVatRate ?? 21
+          }
+          defaultDueDays={opsSettings.paymentDueDays || 15}
+          adminEmail={user.email || ''}
+          onIssued={(inv) => {
+            setInvoiceModalState(null);
+            showToast(
+              inv.status === 'borrador'
+                ? 'Borrador de factura guardado (sin número asignado).'
+                : `Factura ${inv.invoiceNumber} emitida correctamente.`,
+            );
+            void loadInvoices();
+          }}
+          onClose={() => setInvoiceModalState(null)}
         />
       )}
     </div>
@@ -1512,6 +2479,7 @@ function AddCollaboratorModal({
   const [website, setWebsite] = useState('');
   const [hasInsurance, setHasInsurance] = useState(false);
   const [insuranceExpiryDate, setInsuranceExpiryDate] = useState('');
+  const [defaultFixedFee, setDefaultFixedFee] = useState('');
   const [defaultCommissionPct, setDefaultCommissionPct] = useState('');
   const [status, setStatus] = useState<CollaboratorStatus>('activo');
   const [notes, setNotes] = useState('');
@@ -1531,6 +2499,13 @@ function AddCollaboratorModal({
     setError(null);
     if (!companyName.trim() || !contactName.trim() || !phone.trim() || !email.trim()) {
       setError('Empresa, contacto, teléfono y email son obligatorios.');
+      return;
+    }
+    const parsedFixed = defaultFixedFee.trim()
+      ? Number(defaultFixedFee.replace(',', '.'))
+      : undefined;
+    if (parsedFixed !== undefined && (!Number.isFinite(parsedFixed) || parsedFixed < 0)) {
+      setError('La comisión fija debe ser un importe mayor o igual a 0 €.');
       return;
     }
     const parsedPct = defaultCommissionPct.trim()
@@ -1558,6 +2533,7 @@ function AddCollaboratorModal({
         website: website.trim() || undefined,
         hasInsurance,
         insuranceExpiryDate: insuranceExpiryDate || undefined,
+        defaultFixedFee: parsedFixed,
         defaultCommissionPercent: parsedPct,
         status,
         internalNotes: notes.trim(),
@@ -1641,6 +2617,10 @@ function AddCollaboratorModal({
           <div>
             <label className="mb-1 block text-xs font-semibold text-[#14263D]">Web / Instagram</label>
             <input type="text" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://... o @usuario" className={inputClass} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#14263D]">Comisión fija (€)</label>
+            <input type="number" step="1" min={0} value={defaultFixedFee} onChange={(e) => setDefaultFixedFee(e.target.value)} placeholder="Opcional (si no, tramo global)" className={`${inputClass} tabular-nums`} />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-[#14263D]">Comisión habitual (%)</label>
