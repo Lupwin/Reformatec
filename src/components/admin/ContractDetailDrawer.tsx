@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  FileCheck2,
   History,
   Loader2,
   Lock,
@@ -14,9 +15,10 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type AdminOperationalSettings } from '../../services/adminSettingsStore';
 import {
   type ApprovalTokenRecord,
@@ -54,6 +56,16 @@ import {
   SIGNER_ROLE_LABELS,
   type SignerRole,
 } from '../../utils/contractTemplates';
+import {
+  AUTOFIRMA_DOWNLOAD_URL,
+  buildConfirmationEvidenceNote,
+  buildExternalSignedRef,
+  CONFIRMATION_CHANNEL_LABELS,
+  type ConfirmationChannel,
+  inspectPdfSignatureFile,
+  type PdfSignatureInspection,
+  VALIDE_VERIFY_URL,
+} from '../../utils/pdfSignatureInspector';
 import { SignaturePad } from '../SignaturePad';
 import { useSiteConfig } from '../SiteConfigProvider';
 import { ApprovalLinksCard, type ApprovalRecipientPreset } from './ApprovalLinksCard';
@@ -199,6 +211,13 @@ export function ContractDetailDrawer({
   const [sigMethod, setSigMethod] = useState<SignatureMethod>('aceptacion_online');
   const [sigDate, setSigDate] = useState(() => getTodayMadridIso());
   const [sigExternalRef, setSigExternalRef] = useState('');
+  const [sigExternalId, setSigExternalId] = useState('');
+  const [sigConfirmChannel, setSigConfirmChannel] = useState<ConfirmationChannel>('ninguno');
+  const [sigConfirmRef, setSigConfirmRef] = useState('');
+  const [sigValidatedExternal, setSigValidatedExternal] = useState(false);
+  const [pdfInspection, setPdfInspection] = useState<PdfSignatureInspection | null>(null);
+  const [inspectingPdf, setInspectingPdf] = useState(false);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const [sigConsentNote, setSigConsentNote] = useState('');
   const [hasDrawnSig, setHasDrawnSig] = useState(false);
   const [drawnSigDataUrl, setDrawnSigDataUrl] = useState<string | null>(null);
@@ -259,6 +278,12 @@ export function ContractDetailDrawer({
         : linkedCollab?.phone || contract.clientPhone || '',
     );
     setSendSubject(`${contract.contractNumber} · ${contract.title}`);
+    setPdfInspection(null);
+    setSigExternalRef('');
+    setSigExternalId('');
+    setSigConfirmChannel('ninguno');
+    setSigConfirmRef('');
+    setSigValidatedExternal(false);
     setLastWaHref(null);
     setSendFallbackMailto(null);
     setError(null);
@@ -315,6 +340,62 @@ export function ContractDetailDrawer({
     setShowSendPanel(false);
     setShowSigPanel(true);
     setError(null);
+  };
+
+  const openFnmtSignFlow = () => {
+    const info = getSuggestedSignerInfo(defaultRecipientRole);
+    setSigRole(defaultRecipientRole);
+    if (info.name) setSigName(info.name);
+    setSigId(info.id);
+    setSigMethod('certificado_fnmt_clave');
+    setSigConfirmChannel('email');
+    setSigTargetStatus(signatures.length >= 1 ? 'firmado_total' : 'firmado_parcial');
+    setShowSendPanel(false);
+    setShowSigPanel(true);
+    setError(null);
+  };
+
+  const handleInspectSignedPdf = async (file: File) => {
+    setInspectingPdf(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const result = await inspectPdfSignatureFile(file);
+      setPdfInspection(result);
+      if (!result.isPdf) {
+        setError(result.summary);
+        return;
+      }
+      const generatedRef = buildExternalSignedRef(result, sigExternalId);
+      setSigExternalRef(generatedRef);
+      setExternalSignedDocRef(generatedRef);
+      if (result.signingDateHint) {
+        setSigDate(result.signingDateHint);
+      }
+      if (result.status === 'firma_detectada') {
+        setFeedback(
+          `Firma PDF detectada${result.authorityHints.length ? ` (${result.authorityHints.join(', ')})` : ''}. Referencia y SHA-256 rellenados automáticamente.`,
+        );
+      } else {
+        setFeedback(
+          'PDF analizado: no se detectó diccionario de firma incrustado (PAdES/PKCS#7). Se guardó su SHA-256 como referencia; revísalo en VALIDe antes de marcarlo como verificado.',
+        );
+      }
+    } catch (e) {
+      setError(formatActionError(e, 'No se pudo analizar el PDF firmado.'));
+    } finally {
+      setInspectingPdf(false);
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+    }
+  };
+
+  const applyFnmtSendTemplate = () => {
+    setSendSubject(`${contract.contractNumber} · ${contract.title} (Firma FNMT / Cl@ve)`);
+    setSendBody(
+      `Hola${sendToName.trim() ? ` ${sendToName.trim()}` : ''},\n\nTe enviamos el documento «${contract.title}» (${contract.contractNumber}) para su firma con certificado digital FNMT / DNIe o Cl@ve Firma.\n\nPasos:\n1. Descarga el PDF adjunto.\n2. Fírmalo digitalmente con AutoFirma (https://firmaelectronica.gob.es/Home/Descargas.html), Adobe Acrobat o Cl@ve Firma.\n3. Respóndenos a este mismo correo o por WhatsApp adjuntando el PDF firmado.\n\nUn saludo,\n${siteConfig.brandName}`,
+    );
+    setAttachPdf(true);
+    setFeedback('Plantilla de instrucciones FNMT / Cl@ve aplicada al mensaje.');
   };
 
   const selectSendRecipient = (target: 'colaborador' | 'cliente' | 'otro') => {
@@ -393,12 +474,43 @@ export function ContractDetailDrawer({
     setError(null);
     setFeedback(null);
     try {
+      const confirmationSummary = buildConfirmationEvidenceNote(
+        sigConfirmChannel,
+        sigConfirmRef,
+        pdfInspection,
+      );
       const combinedNote = [
         sigConsentNote.trim(),
         hasDrawnSig ? 'Firma manuscrita trazada en pantalla.' : '',
+        pdfInspection?.isPdf
+          ? `PDF ${pdfInspection.fileName}: ${
+              pdfInspection.status === 'firma_detectada'
+                ? 'firma digital PAdES/PKCS#7 detectada'
+                : 'sin diccionario de firma detectado'
+            }${pdfInspection.authorityHints.length ? ` (${pdfInspection.authorityHints.join('/')})` : ''}.`
+          : '',
       ]
         .filter(Boolean)
         .join(' ');
+      const resolvedExternalRef =
+        sigExternalRef.trim() ||
+        (pdfInspection?.isPdf
+          ? buildExternalSignedRef(pdfInspection, sigExternalId)
+          : sigExternalId.trim()) ||
+        externalSignedDocRef.trim() ||
+        undefined;
+      const resolvedExternalDocNote = [externalSignedDocNote.trim(), confirmationSummary]
+        .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx && (idx === 0 || !arr[0].includes(part)))
+        .join(' · ')
+        .slice(0, 600) || undefined;
+      const validationStatus: 'registrada' | 'verificada_externamente' | 'pendiente_comprobacion' =
+        sigMethod === 'proveedor_eidas_futuro' ||
+        (sigMethod === 'certificado_fnmt_clave' && sigValidatedExternal)
+          ? 'verificada_externamente'
+          : sigMethod === 'certificado_fnmt_clave' && pdfInspection?.status === 'sin_firma'
+            ? 'pendiente_comprobacion'
+            : 'registrada';
+
       await registerContractSignature(
         contract,
         {
@@ -408,21 +520,31 @@ export function ContractDetailDrawer({
           signedAt: `${sigDate}T12:00:00.000Z`,
           method: sigMethod,
           consentNote: combinedNote || undefined,
-          validationStatus:
-            sigMethod === 'proveedor_eidas_futuro' ? 'verificada_externamente' : 'registrada',
-          externalReference: sigExternalRef.trim() || externalSignedDocRef.trim() || undefined,
+          validationStatus,
+          externalReference: resolvedExternalRef,
+          signedPdfSha256: pdfInspection?.isPdf ? pdfInspection.sha256 : undefined,
+          confirmationChannel: sigConfirmChannel === 'ninguno' ? undefined : sigConfirmChannel,
+          confirmationRef: sigConfirmRef.trim() || undefined,
         },
         {
           targetStatus: sigTargetStatus,
-          externalSignedDocRef: externalSignedDocRef.trim() || sigExternalRef.trim() || undefined,
-          externalSignedDocNote: externalSignedDocNote.trim() || undefined,
+          externalSignedDocRef: resolvedExternalRef,
+          externalSignedDocNote: resolvedExternalDocNote,
         },
         adminEmail,
       );
+      if (resolvedExternalRef) setExternalSignedDocRef(resolvedExternalRef);
+      if (resolvedExternalDocNote) setExternalSignedDocNote(resolvedExternalDocNote);
       setShowSigPanel(false);
       setSigConsentNote('');
+      setSigExternalRef('');
+      setSigExternalId('');
+      setSigConfirmChannel('ninguno');
+      setSigConfirmRef('');
+      setSigValidatedExternal(false);
+      setPdfInspection(null);
       setHasDrawnSig(false);
-      setFeedback('Firma registrada correctamente.');
+      setFeedback('Firma y evidencia registradas correctamente.');
       onUpdated(`Firma registrada en ${contract.contractNumber}.`);
     } catch (e) {
       setError(formatActionError(e, 'No se pudo registrar la firma.'));
@@ -715,6 +837,15 @@ export function ContractDetailDrawer({
 
             <button
               type="button"
+              onClick={openFnmtSignFlow}
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-[#005AA7]/45 bg-[#f4f8fc] px-3.5 py-2 text-xs font-semibold text-[#005AA7] hover:bg-[#e6f0fa]"
+            >
+              <FileCheck2 className="h-3.5 w-3.5" />
+              Firma FNMT / Cl@ve
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setShowSigPanel((v) => !v);
                 setShowSendPanel(false);
@@ -879,25 +1010,35 @@ export function ContractDetailDrawer({
                 />
               </div>
 
-              <div className="flex flex-wrap gap-4 text-xs text-[#14263D]">
-                <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={attachPdf}
-                    onChange={(e) => setAttachPdf(e.target.checked)}
-                    className="h-4 w-4 accent-[#005AA7]"
-                  />
-                  Adjuntar PDF con logo
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={includeSignLink}
-                    onChange={(e) => setIncludeSignLink(e.target.checked)}
-                    className="h-4 w-4 accent-[#005AA7]"
-                  />
-                  Incluir enlace seguro de firma online
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#14263D]">
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={attachPdf}
+                      onChange={(e) => setAttachPdf(e.target.checked)}
+                      className="h-4 w-4 accent-[#005AA7]"
+                    />
+                    Adjuntar PDF con logo
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={includeSignLink}
+                      onChange={(e) => setIncludeSignLink(e.target.checked)}
+                      className="h-4 w-4 accent-[#005AA7]"
+                    />
+                    Incluir enlace seguro de firma online
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={applyFnmtSendTemplate}
+                  className="inline-flex cursor-pointer items-center gap-1 border border-[#005AA7]/35 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#005AA7] hover:bg-[#e6f0fa]"
+                >
+                  <FileCheck2 className="h-3 w-3" />
+                  Plantilla FNMT / Cl@ve
+                </button>
               </div>
 
               {includeSignLink && isPrivatePreviewHost && (
@@ -967,8 +1108,8 @@ export function ContractDetailDrawer({
             <div className="flex items-start gap-2 border border-[#C69A57]/50 bg-[#faf7f1] p-3 text-xs text-[#5a4218]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8a6328]" />
               <p>
-                <strong>Aviso legal:</strong> Documento generado a partir de borrador sujeto a
-                revisión jurídica por abogado mercantil / consumo español.
+                <strong>Aviso legal:</strong> Documento sujeto a revisión jurídica por abogado
+                mercantil / consumo español antes de su firma definitiva.
               </p>
             </div>
           )}
@@ -1001,7 +1142,7 @@ export function ContractDetailDrawer({
                 ))}
               </div>
               <p className="text-[10px] text-[#5a6470]">
-                Por seguridad, un borrador no puede pasar a firmado ni activo sin registrar al menos
+                Por seguridad, un documento en preparación no puede pasar a firmado ni activo sin registrar al menos
                 una evidencia de firma o aceptación.
               </p>
             </section>
@@ -1101,6 +1242,154 @@ export function ContractDetailDrawer({
                     <option value="activo">Activo / vigente</option>
                   </select>
                 </div>
+                {(sigMethod === 'certificado_fnmt_clave' || sigMethod === 'firma_externa_pdf') && (
+                  <div className="space-y-3 border border-[#005AA7]/30 bg-white p-3.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#005AA7]">
+                          Firma con certificado digital FNMT / DNIe / Cl@ve sobre el PDF
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#5a6470]">
+                          1) Descarga el PDF oficial, 2) fírmalo con AutoFirma, Adobe o Cl@ve
+                          Firma, 3) selecciona el PDF devuelto para extraer su SHA-256 y comprobar
+                          el bloque de firma (se analiza en tu navegador, no se sube el binario a
+                          Firestore).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void downloadContractPdf(
+                            contract,
+                            siteConfig.brandName,
+                            CONTRACT_LOGO_URL,
+                          )
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/25 bg-[#F5F6F7] px-2.5 py-1.5 text-[11px] font-semibold text-[#14263D] hover:bg-[#e8edf2]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        1. Descargar PDF para firmar
+                      </button>
+
+                      <input
+                        ref={pdfInputRef}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleInspectSignedPdf(file);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={inspectingPdf}
+                        onClick={() => pdfInputRef.current?.click()}
+                        className="inline-flex cursor-pointer items-center gap-1.5 bg-[#005AA7] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#004682] disabled:opacity-60"
+                      >
+                        {inspectingPdf ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        2. Comprobar PDF firmado (local)
+                      </button>
+
+                      <a
+                        href={VALIDE_VERIFY_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 border border-[#15803d]/35 bg-[#f4fbf6] px-2.5 py-1.5 text-[11px] font-semibold text-[#15803d] hover:bg-[#e7f7ec]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Validar en VALIDe
+                      </a>
+
+                      <a
+                        href={AUTOFIRMA_DOWNLOAD_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 border border-[#14263D]/20 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#5a6470] hover:bg-[#F5F6F7]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        AutoFirma
+                      </a>
+                    </div>
+
+                    {pdfInspection && pdfInspection.isPdf && (
+                      <div
+                        className={`space-y-1 border p-2.5 text-[11px] ${
+                          pdfInspection.status === 'firma_detectada'
+                            ? 'border-[#15803d]/35 bg-[#f4fbf6] text-[#14532d]'
+                            : 'border-[#C69A57]/55 bg-[#faf7f1] text-[#5a4218]'
+                        }`}
+                      >
+                        <p className="font-bold">
+                          {pdfInspection.status === 'firma_detectada'
+                            ? `Firma PAdES/PKCS#7 detectada${
+                                pdfInspection.authorityHints.length
+                                  ? ` · ${pdfInspection.authorityHints.join(' / ')}`
+                                  : ''
+                              }`
+                            : 'Sin diccionario de firma digital detectado en el PDF'}
+                        </p>
+                        <p className="break-all font-mono text-[10px]">
+                          Archivo: {pdfInspection.fileName} · SHA-256: {pdfInspection.sha256}
+                        </p>
+                        {(pdfInspection.signerNameHint || pdfInspection.signingDateHint) && (
+                          <p>
+                            {pdfInspection.signerNameHint
+                              ? `Indicio firmante: ${pdfInspection.signerNameHint}`
+                              : ''}
+                            {pdfInspection.signerNameHint && pdfInspection.signingDateHint
+                              ? ' · '
+                              : ''}
+                            {pdfInspection.signingDateHint
+                              ? `Fecha firma: ${pdfInspection.signingDateHint}`
+                              : ''}
+                          </p>
+                        )}
+                        <p className="text-[10px] opacity-85">{pdfInspection.summary}</p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                          ID certificado / CSV / transacción VALIDe (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={sigExternalId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSigExternalId(nextId);
+                            if (pdfInspection?.isPdf) {
+                              const nextRef = buildExternalSignedRef(pdfInspection, nextId);
+                              setSigExternalRef(nextRef);
+                              setExternalSignedDocRef(nextRef);
+                            }
+                          }}
+                          placeholder="Ej. CSV, ID VALIDe, Signaturit o carpeta Drive"
+                          className={inputClass}
+                        />
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 self-end border border-[#15803d]/30 bg-[#f4fbf6] px-2.5 py-2 text-[11px] font-semibold text-[#15803d]">
+                        <input
+                          type="checkbox"
+                          checked={sigValidatedExternal}
+                          onChange={(e) => setSigValidatedExternal(e.target.checked)}
+                          className="h-4 w-4 accent-[#15803d]"
+                        />
+                        Validada en VALIDe / Adobe / proveedor
+                      </label>
+                    </div>
+                  </div>
+                )}
+
                 <div className="sm:col-span-2">
                   <SignaturePad
                     onChange={setHasDrawnSig}
@@ -1111,13 +1400,41 @@ export function ContractDetailDrawer({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
-                    Referencia externa / nombre PDF firmado / ID proveedor
+                    Referencia externa / nombre PDF firmado / ID certificado o proveedor
                   </label>
                   <input
                     type="text"
                     value={sigExternalRef}
                     onChange={(e) => setSigExternalRef(e.target.value)}
-                    placeholder="Ej. firmado_CT-2027-0001.pdf o ID transacción DocuSign/Signaturit"
+                    placeholder="Ej. CT-2026-0001_firmado.pdf | FNMT | SHA256:... o URL Drive"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    Confirmación recibida por
+                  </label>
+                  <select
+                    value={sigConfirmChannel}
+                    onChange={(e) => setSigConfirmChannel(e.target.value as ConfirmationChannel)}
+                    className={inputClass}
+                  >
+                    {(Object.keys(CONFIRMATION_CHANNEL_LABELS) as ConfirmationChannel[]).map((ch) => (
+                      <option key={ch} value={ch}>
+                        {CONFIRMATION_CHANNEL_LABELS[ch]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    Referencia del correo o WhatsApp de confirmación
+                  </label>
+                  <input
+                    type="text"
+                    value={sigConfirmRef}
+                    onChange={(e) => setSigConfirmRef(e.target.value)}
+                    placeholder="Ej. Email de juan@empresa.es (31/12/2026 11:05) / WA confirmado"
                     className={inputClass}
                   />
                 </div>
@@ -1129,7 +1446,7 @@ export function ContractDetailDrawer({
                     type="text"
                     value={sigConsentNote}
                     onChange={(e) => setSigConsentNote(e.target.value)}
-                    placeholder="Ej. Aceptación expresa recibida por correo desde gerencia@empresa.es"
+                    placeholder="Ej. Copia firmada archivada en carpeta Drive / Contratos 2026"
                     className={inputClass}
                   />
                 </div>
@@ -1252,25 +1569,37 @@ export function ContractDetailDrawer({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
-                Archivo / referencia externa firmada (no blob)
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-[11px] font-semibold text-[#14263D]">
+                  Archivo / ref. PDF firmado o ID FNMT / Cl@ve
+                </label>
+                <a
+                  href={VALIDE_VERIFY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#005AA7] hover:underline"
+                >
+                  VALIDe
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              </div>
               <input
                 type="text"
                 value={externalSignedDocRef}
                 onChange={(e) => setExternalSignedDocRef(e.target.value)}
-                placeholder="Ej. CT-2027-0001_firmado.pdf o URL Drive"
+                placeholder="Ej. CT-2026-0001_firmado.pdf | FNMT | SHA256:... o URL Drive"
                 className={inputClass}
               />
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
-                Nota sobre el anexo / documento firmado
+                Correo / WhatsApp de confirmación y custodia
               </label>
               <input
                 type="text"
                 value={externalSignedDocNote}
                 onChange={(e) => setExternalSignedDocNote(e.target.value)}
+                placeholder="Ej. Email recibido 31/12/2026 + WA 11:05 · PDF en Drive"
                 className={inputClass}
               />
             </div>
@@ -1302,14 +1631,45 @@ export function ContractDetailDrawer({
                         {SIGNER_ROLE_LABELS[sig.signerRole]} · {sig.signerName}
                         {sig.declaredId ? ` (${sig.declaredId})` : ''}
                       </span>
-                      <span className="font-mono text-[10px] text-[#5a6470]">
-                        {sig.signedAt.slice(0, 16).replace('T', ' ')}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            sig.validationStatus === 'verificada_externamente'
+                              ? 'border-[#005AA7]/35 bg-[#eef5fb] text-[#005AA7]'
+                              : sig.validationStatus === 'pendiente_comprobacion'
+                                ? 'border-[#C69A57]/50 bg-[#faf7f1] text-[#8a6328]'
+                                : 'border-[#15803d]/30 bg-white text-[#15803d]'
+                          }`}
+                        >
+                          {sig.validationStatus === 'verificada_externamente'
+                            ? 'Verificada externamente'
+                            : sig.validationStatus === 'pendiente_comprobacion'
+                              ? 'Pendiente comprobación'
+                              : 'Registrada'}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#5a6470]">
+                          {sig.signedAt.slice(0, 16).replace('T', ' ')}
+                        </span>
+                      </div>
                     </div>
                     <p className="mt-0.5 text-[11px] text-[#333333]">
                       Método: {SIGNATURE_METHOD_LABELS[sig.method]} · v{sig.documentVersion}
                       {sig.externalReference ? ` · Ref.: ${sig.externalReference}` : ''}
                     </p>
+                    {sig.signedPdfSha256 && (
+                      <p className="mt-0.5 break-all font-mono text-[10px] text-[#005AA7]">
+                        SHA-256 PDF firmado: {sig.signedPdfSha256}
+                      </p>
+                    )}
+                    {(sig.confirmationChannel || sig.confirmationRef) && (
+                      <p className="mt-0.5 text-[11px] font-medium text-[#14263D]">
+                        Confirmación{' '}
+                        {sig.confirmationChannel
+                          ? CONFIRMATION_CHANNEL_LABELS[sig.confirmationChannel]
+                          : 'recibida'}
+                        {sig.confirmationRef ? `: ${sig.confirmationRef}` : ''}
+                      </p>
+                    )}
                     {sig.consentNote && (
                       <p className="mt-0.5 text-[11px] text-[#5a6470]">{sig.consentNote}</p>
                     )}
@@ -1401,7 +1761,9 @@ export function ContractDetailDrawer({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wide text-[#14263D]">
                 Texto del documento{' '}
-                {isImmutable ? '(solo lectura — bloqueado)' : '(editable en borrador/revisión)'}
+                {isImmutable
+                  ? '(solo lectura — bloqueado)'
+                  : '(editable en preparación/revisión)'}
               </label>
             </div>
             <div className="overflow-hidden border border-[#14263D]/15 bg-white">

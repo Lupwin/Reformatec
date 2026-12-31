@@ -1031,11 +1031,11 @@ export async function createLeadWithSequentialRef(
   const counterRef = doc(db, 'counters', counterId);
   const leadRef = doc(collection(db, 'leads'));
 
-  const sanitizedLocation = input.location.trim().slice(0, 120);
-  const sanitizedDescription = input.description.trim().slice(0, 3000);
-  const sanitizedName = input.name.trim().slice(0, 120);
-  const sanitizedPhone = input.phone.trim().replace(/[^0-9+() .-]/g, '').slice(0, 30);
-  const sanitizedEmail = input.email.trim().slice(0, 160);
+  const sanitizedLocation = truncateUtf8(input.location.trim(), 120);
+  const sanitizedDescription = truncateUtf8(input.description.trim(), 3000);
+  const sanitizedName = truncateUtf8(input.name.trim(), 120);
+  const sanitizedPhone = truncateUtf8(input.phone.trim().replace(/[^0-9+() .-]/g, ''), 30);
+  const sanitizedEmail = truncateUtf8(input.email.trim(), 160);
   const hasSurface =
     typeof input.surfaceM2 === 'number' &&
     Number.isFinite(input.surfaceM2) &&
@@ -1085,7 +1085,7 @@ export async function createLeadWithSequentialRef(
         updatedAt: serverTimestamp(),
       };
 
-      const sanitizedSource = (input.source || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const sanitizedSource = truncateUtf8((input.source || '').replace(/\s+/g, ' ').trim(), 160);
       if (sanitizedSource) {
         leadDocData.source = sanitizedSource;
       }
@@ -1961,8 +1961,24 @@ export async function updateAdminLead(
               return JSON.stringify(existing[k]) !== JSON.stringify(merged[k]);
             });
             if (reasons.length === 0) {
+              let tokenInfo = 'sin token';
+              if (currentUser) {
+                try {
+                  const tokenResult = await currentUser.getIdTokenResult(false);
+                  tokenInfo = `jwt:${String(tokenResult.claims.email || 'sin-email')}/v:${String(tokenResult.claims.email_verified)}`;
+                } catch {
+                  tokenInfo = 'jwt:error';
+                }
+              }
+              const shapeInfo = changedKeys.map((k) => {
+                const v = merged[k];
+                if (v === undefined) return `${k}:del`;
+                if (typeof v === 'string') return `${k}:str(${getUtf8ByteLength(v)}B)`;
+                if (typeof v === 'number') return `${k}:num(${v})`;
+                return `${k}:${typeof v}`;
+              });
               reasons.push(
-                `Regla Firestore denegada sin fallo local (usuario: ${currentUser?.email || 'anon'}, verificada: ${String(currentUser?.emailVerified)}, cambios: ${changedKeys.join(', ') || 'solo updatedAt'})`,
+                `Regla Firestore denegada sin fallo local (usuario: ${currentUser?.email || 'anon'}, verificada: ${String(currentUser?.emailVerified)}, ${tokenInfo}, cambios: ${shapeInfo.join(', ') || 'solo updatedAt'})`,
               );
             }
           }

@@ -46,6 +46,10 @@ export interface CommissionConfig {
   allowedPaymentMethods: CommissionPaymentMethod[];
   tiers: CommissionTierRule[];
   defaultVatRate: number;
+  /** Retención IRPF habitual del titular en sus facturas (0% sociedad, 7% nuevo autónomo, 15% general). */
+  defaultIrpfRate?: number;
+  /** IVA reducido habitual de obra (p. ej. 10%) para el botón de desglose rápido en cobros. */
+  defaultWorkReducedVatRate?: number;
 }
 
 export const DEFAULT_COMMISSION_TIERS: CommissionTierRule[] = [
@@ -112,6 +116,8 @@ export const DEFAULT_COMMISSION_CONFIG: CommissionConfig = {
   allowedPaymentMethods: ['transferencia', 'tarjeta', 'bizum', 'efectivo'],
   tiers: DEFAULT_COMMISSION_TIERS,
   defaultVatRate: 21,
+  defaultIrpfRate: 0,
+  defaultWorkReducedVatRate: 10,
 };
 
 export type SnapshotSource = 'global_tramo' | 'colaborador' | 'colaborador_tramo' | 'personalizado';
@@ -306,6 +312,17 @@ export function parseCommissionConfigJson(raw?: string): CommissionConfig {
       typeof parsed.defaultVatRate === 'number' && Number.isFinite(parsed.defaultVatRate) && parsed.defaultVatRate >= 0 && parsed.defaultVatRate <= 100
         ? round2(parsed.defaultVatRate)
         : 21;
+    const irpfRate =
+      typeof parsed.defaultIrpfRate === 'number' && Number.isFinite(parsed.defaultIrpfRate) && parsed.defaultIrpfRate >= 0 && parsed.defaultIrpfRate <= 100
+        ? round2(parsed.defaultIrpfRate)
+        : 0;
+    const reducedVatRate =
+      typeof parsed.defaultWorkReducedVatRate === 'number' &&
+      Number.isFinite(parsed.defaultWorkReducedVatRate) &&
+      parsed.defaultWorkReducedVatRate >= 0 &&
+      parsed.defaultWorkReducedVatRate <= 100
+        ? round2(parsed.defaultWorkReducedVatRate)
+        : 10;
     return {
       policy: 'hibrida',
       billingMandatory: parsed.billingMandatory !== false,
@@ -313,6 +330,8 @@ export function parseCommissionConfigJson(raw?: string): CommissionConfig {
       allowedPaymentMethods: methods.length > 0 ? Array.from(new Set(methods)) : ['transferencia'],
       tiers: tiers.length > 0 ? tiers : [...DEFAULT_COMMISSION_TIERS],
       defaultVatRate: vatRate,
+      defaultIrpfRate: irpfRate,
+      defaultWorkReducedVatRate: reducedVatRate,
     };
   } catch {
     return { ...DEFAULT_COMMISSION_CONFIG, tiers: [...DEFAULT_COMMISSION_TIERS] };
@@ -333,7 +352,12 @@ export function serializeCommissionConfig(config: CommissionConfig): string {
         sanitizeTierRule(t, idx),
       ),
     ),
-    defaultVatRate: Math.min(100, Math.max(0, round2(Number(config.defaultVatRate ?? 21) || 21))),
+    defaultVatRate: Math.min(100, Math.max(0, round2(Number(config.defaultVatRate ?? 21)))),
+    defaultIrpfRate: Math.min(100, Math.max(0, round2(Number(config.defaultIrpfRate ?? 0)))),
+    defaultWorkReducedVatRate: Math.min(
+      100,
+      Math.max(0, round2(Number(config.defaultWorkReducedVatRate ?? 10))),
+    ),
   };
   return truncateUtf8(JSON.stringify(normalized), 7950);
 }
@@ -500,7 +524,14 @@ export function serializeCommissionTermsSnapshot(snapshot: CommissionTermsSnapsh
     tierLabel: truncateUtf8(snapshot.tierLabel, 80),
     collaboratorName: snapshot.collaboratorName ? truncateUtf8(snapshot.collaboratorName, 80) : undefined,
   };
-  return truncateUtf8(JSON.stringify(trimmed), 3950);
+  const trimmedSerialized = JSON.stringify(trimmed);
+  if (getUtf8ByteLength(trimmedSerialized) <= 3950) return trimmedSerialized;
+  return JSON.stringify({
+    ...trimmed,
+    overrideReason: undefined,
+    tierLabel: truncateUtf8(trimmed.tierLabel, 40),
+    collaboratorName: trimmed.collaboratorName ? truncateUtf8(trimmed.collaboratorName, 40) : undefined,
+  });
 }
 
 export function parseAuditLog(raw?: string): AuditLogEntry[] {
@@ -529,18 +560,18 @@ export function appendAuditEntries(
     ...entries.map((entry, idx) => ({
       id: `aud_${Date.now().toString(36)}_${idx}`,
       at: now,
-      by: (entry.by || 'admin').slice(0, 120),
-      field: entry.field.slice(0, 100),
-      oldValue: entry.oldValue !== undefined ? String(entry.oldValue).slice(0, 200) : undefined,
-      newValue: entry.newValue !== undefined ? String(entry.newValue).slice(0, 200) : undefined,
-      reason: entry.reason ? String(entry.reason).slice(0, 300) : undefined,
+      by: truncateUtf8(entry.by || 'admin', 120),
+      field: truncateUtf8(entry.field, 100),
+      oldValue: entry.oldValue !== undefined ? truncateUtf8(String(entry.oldValue), 200) : undefined,
+      newValue: entry.newValue !== undefined ? truncateUtf8(String(entry.newValue), 200) : undefined,
+      reason: entry.reason ? truncateUtf8(String(entry.reason), 300) : undefined,
     })),
   ];
   // Conservar los movimientos más recientes dentro del límite de Firestore (16.000 bytes UTF-8)
   while (next.length > 1 && getUtf8ByteLength(JSON.stringify(next)) > 15800) {
     next.shift();
   }
-  return truncateUtf8(JSON.stringify(next), 15950);
+  return JSON.stringify(next);
 }
 
 /**

@@ -134,31 +134,31 @@ export async function createPublicCollaborator(
 ): Promise<string> {
   const path = 'collaborators';
   const payload: Record<string, unknown> = {
-    companyName: input.companyName.trim().slice(0, 160),
-    contactName: input.contactName.trim().slice(0, 120),
-    phone: input.phone.trim().replace(/[^0-9+() .-]/g, '').slice(0, 30),
-    email: input.email.trim().slice(0, 160),
-    provinces: input.provinces.trim().slice(0, 200),
-    specialties: input.specialties.trim().slice(0, 300),
+    companyName: truncateUtf8(input.companyName.trim(), 160),
+    contactName: truncateUtf8(input.contactName.trim(), 120),
+    phone: truncateUtf8(input.phone.trim().replace(/[^0-9+() .-]/g, ''), 30),
+    email: truncateUtf8(input.email.trim(), 160),
+    provinces: truncateUtf8(input.provinces.trim(), 200),
+    specialties: truncateUtf8(input.specialties.trim(), 300),
     privacyAccepted: true,
     status: 'nuevo',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  const trimmedMessage = (input.message || '').trim().slice(0, 2000);
+  const trimmedMessage = truncateUtf8((input.message || '').trim(), 2000);
   if (trimmedMessage) payload.message = trimmedMessage;
-  const trimmedWebsite = (input.website || '').trim().slice(0, 200);
+  const trimmedWebsite = truncateUtf8((input.website || '').trim(), 200);
   if (trimmedWebsite) payload.website = trimmedWebsite;
   if (input.entityType && (ENTITY_TYPE_OPTIONS as readonly string[]).includes(input.entityType)) {
     payload.entityType = input.entityType;
   }
-  const trimmedCapacity = (input.monthlyCapacity || '').trim().slice(0, 60);
+  const trimmedCapacity = truncateUtf8((input.monthlyCapacity || '').trim(), 60);
   if (trimmedCapacity) payload.monthlyCapacity = trimmedCapacity;
   if (typeof input.hasInsurance === 'boolean') {
     payload.hasInsurance = input.hasInsurance;
   }
-  const trimmedSource = (input.source || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const trimmedSource = truncateUtf8((input.source || '').replace(/\s+/g, ' ').trim(), 160);
   if (trimmedSource) payload.source = trimmedSource;
 
   try {
@@ -172,26 +172,26 @@ export async function createPublicCollaborator(
 export async function createAdminCollaborator(input: CreateCollaboratorInput): Promise<string> {
   const path = 'collaborators';
   const payload: Record<string, unknown> = {
-    companyName: input.companyName.trim().slice(0, 160),
-    contactName: input.contactName.trim().slice(0, 120),
-    phone: input.phone.trim().replace(/[^0-9+() .-]/g, '').slice(0, 30),
-    email: input.email.trim().slice(0, 160),
-    provinces: input.provinces.trim().slice(0, 200),
-    specialties: input.specialties.trim().slice(0, 300),
+    companyName: truncateUtf8(input.companyName.trim(), 160),
+    contactName: truncateUtf8(input.contactName.trim(), 120),
+    phone: truncateUtf8(input.phone.trim().replace(/[^0-9+() .-]/g, ''), 30),
+    email: truncateUtf8(input.email.trim(), 160),
+    provinces: truncateUtf8(input.provinces.trim(), 200),
+    specialties: truncateUtf8(input.specialties.trim(), 300),
     privacyAccepted: true,
     status: input.status || 'activo',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  const trimmedMessage = (input.message || '').trim().slice(0, 2000);
+  const trimmedMessage = truncateUtf8((input.message || '').trim(), 2000);
   if (trimmedMessage) payload.message = trimmedMessage;
-  const trimmedWebsite = (input.website || '').trim().slice(0, 200);
+  const trimmedWebsite = truncateUtf8((input.website || '').trim(), 200);
   if (trimmedWebsite) payload.website = trimmedWebsite;
   if (input.entityType && (ENTITY_TYPE_OPTIONS as readonly string[]).includes(input.entityType)) {
     payload.entityType = input.entityType;
   }
-  const trimmedCapacity = (input.monthlyCapacity || '').trim().slice(0, 60);
+  const trimmedCapacity = truncateUtf8((input.monthlyCapacity || '').trim(), 60);
   if (trimmedCapacity) payload.monthlyCapacity = trimmedCapacity;
   if (typeof input.hasInsurance === 'boolean') {
     payload.hasInsurance = input.hasInsurance;

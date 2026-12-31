@@ -1,5 +1,5 @@
-import { FileText, Loader2, Plus, Receipt, Save, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { CheckCircle2, FileText, Loader2, Plus, Receipt, Save, Search, Trash2, X } from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   type InvoiceLineItem,
   type InvoiceRecord,
@@ -14,6 +14,7 @@ import {
   COMMISSION_PAYMENT_METHOD_OPTIONS,
   type CommissionPaymentMethod,
 } from '../../utils/commissions';
+import { parseWorkMilestones } from '../../utils/compliance';
 import { useSiteConfig } from '../SiteConfigProvider';
 import { formatEur } from './adminUtils';
 
@@ -25,7 +26,10 @@ interface IssueInvoiceModalProps {
   prefillConcept?: string;
   rectifyInvoice?: InvoiceRecord;
   draftInvoice?: InvoiceRecord;
+  collaborators?: CollaboratorRecord[];
+  leads?: LeadRecord[];
   defaultVatRate: number;
+  defaultIrpfRate?: number;
   defaultDueDays: number;
   adminEmail: string;
   onIssued: (invoice: InvoiceRecord) => void;
@@ -40,7 +44,10 @@ export function IssueInvoiceModal({
   prefillConcept,
   rectifyInvoice,
   draftInvoice,
+  collaborators = [],
+  leads = [],
   defaultVatRate,
+  defaultIrpfRate = 0,
   defaultDueDays,
   adminEmail,
   onIssued,
@@ -67,16 +74,32 @@ export function IssueInvoiceModal({
   const [vatRate, setVatRate] = useState(
     draftInvoice?.vatRate ?? rectifyInvoice?.vatRate ?? defaultVatRate,
   );
-  const [irpfRate, setIrpfRate] = useState(
-    draftInvoice?.irpfRate ?? rectifyInvoice?.irpfRate ?? 0,
-  );
+  const initialIrpf = draftInvoice?.irpfRate ?? rectifyInvoice?.irpfRate ?? defaultIrpfRate ?? 0;
+  const [irpfRate, setIrpfRate] = useState(initialIrpf);
   const [irpfPreset, setIrpfPreset] = useState<'0' | '7' | '15' | 'custom'>(() => {
-    const base = draftInvoice?.irpfRate ?? rectifyInvoice?.irpfRate ?? 0;
-    if (base === 0) return '0';
-    if (base === 7) return '7';
-    if (base === 15) return '15';
+    if (initialIrpf === 0) return '0';
+    if (initialIrpf === 7) return '7';
+    if (initialIrpf === 15) return '15';
     return 'custom';
   });
+
+  const [selectedCollabId, setSelectedCollabId] = useState(
+    draftInvoice?.collaboratorId || rectifyInvoice?.collaboratorId || prefillCollab?.id || '',
+  );
+  const [selectedCollabName, setSelectedCollabName] = useState(
+    draftInvoice?.collaboratorName ||
+      rectifyInvoice?.collaboratorName ||
+      prefillCollab?.companyName ||
+      '',
+  );
+  const [collabQuery, setCollabQuery] = useState('');
+  const [collabDropdownOpen, setCollabDropdownOpen] = useState(false);
+
+  const [selectedLeadId, setSelectedLeadId] = useState(
+    draftInvoice?.leadId || rectifyInvoice?.leadId || prefillLead?.id || '',
+  );
+  const [showAllLeads, setShowAllLeads] = useState(false);
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState('');
 
   const [recipientName, setRecipientName] = useState(
     draftInvoice?.recipient.name ||
@@ -104,6 +127,77 @@ export function IssueInvoiceModal({
     draftInvoice?.rectificationReason || '',
   );
   const [notes, setNotes] = useState(draftInvoice?.notes || '');
+
+  const filteredCollaborators = useMemo(() => {
+    const q = collabQuery.trim().toLowerCase();
+    const list = collaborators.filter((c) => {
+      if (!q) return true;
+      return (
+        c.companyName.toLowerCase().includes(q) ||
+        c.contactName.toLowerCase().includes(q) ||
+        (c.taxId || '').toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q)
+      );
+    });
+    return list.slice(0, 8);
+  }, [collaborators, collabQuery]);
+
+  const selectedLead = useMemo(
+    () =>
+      (prefillLead && prefillLead.id === selectedLeadId ? prefillLead : undefined) ||
+      leads.find((l) => l.id === selectedLeadId),
+    [leads, prefillLead, selectedLeadId],
+  );
+
+  const availableLeads = useMemo(() => {
+    const base = showAllLeads || !selectedCollabId
+      ? leads
+      : leads.filter(
+          (l) =>
+            l.collaboratorId === selectedCollabId ||
+            (selectedCollabName &&
+              (l.collaboratorName || '').trim().toLowerCase() ===
+                selectedCollabName.trim().toLowerCase()),
+        );
+    const list = base.length > 0 ? base : leads;
+    if (prefillLead && !list.some((l) => l.id === prefillLead.id)) {
+      return [prefillLead, ...list];
+    }
+    return list;
+  }, [leads, showAllLeads, selectedCollabId, selectedCollabName, prefillLead]);
+
+  const leadMilestones = useMemo(
+    () => parseWorkMilestones(selectedLead?.milestonesJson),
+    [selectedLead?.milestonesJson],
+  );
+
+  const selectedMilestone = useMemo(
+    () => leadMilestones.find((m) => m.id === selectedMilestoneId),
+    [leadMilestones, selectedMilestoneId],
+  );
+
+  const handlePickCollaborator = (c: CollaboratorRecord) => {
+    setSelectedCollabId(c.id);
+    setSelectedCollabName(c.companyName);
+    setRecipientName(c.companyName);
+    setRecipientTaxId(c.taxId || '');
+    setRecipientAddress(c.fiscalAddress || '');
+    setRecipientEmail(c.email || '');
+    setCollabQuery('');
+    setCollabDropdownOpen(false);
+    setShowAllLeads(false);
+  };
+
+  const handleUseMilestoneInConcept = () => {
+    if (!selectedMilestone || !selectedLead) return;
+    const msText = `Comisión · ${selectedLead.referenceId} · Hito: ${selectedMilestone.phase} — ${selectedMilestone.title}`;
+    setItems((prev) =>
+      prev.length > 0
+        ? prev.map((it, idx) => (idx === 0 ? { ...it, concept: msText } : it))
+        : [{ concept: msText, qty: 1, unitPrice: 0, total: 0 }],
+    );
+  };
 
   const [items, setItems] = useState<InvoiceLineItem[]>(() => {
     if (draftInvoice && draftInvoice.items.length > 0) {
@@ -179,17 +273,39 @@ export function IssueInvoiceModal({
       setError('Indica el motivo legal de la factura rectificativa.');
       return null;
     }
+    const milestoneNote = selectedMilestone
+      ? `Hito asociado: ${selectedMilestone.phase} · ${selectedMilestone.title}${
+          selectedMilestone.date ? ` (${selectedMilestone.date})` : ''
+        }`
+      : '';
+    const mergedNotes = [notes.trim(), milestoneNote]
+      .filter((p, i, arr) => Boolean(p) && (i === 0 || !arr[0].includes(p)))
+      .join('\n')
+      .slice(0, 2000);
+
     return {
       series,
       issueDate,
       operationDate,
       dueDate: dueDate || undefined,
-      leadId: draftInvoice?.leadId || rectifyInvoice?.leadId || prefillLead?.id,
+      leadId:
+        selectedLead?.id ||
+        selectedLeadId ||
+        draftInvoice?.leadId ||
+        rectifyInvoice?.leadId ||
+        prefillLead?.id,
       leadReference:
-        draftInvoice?.leadReference || rectifyInvoice?.leadReference || prefillLead?.referenceId,
+        selectedLead?.referenceId ||
+        draftInvoice?.leadReference ||
+        rectifyInvoice?.leadReference ||
+        prefillLead?.referenceId,
       collaboratorId:
-        draftInvoice?.collaboratorId || rectifyInvoice?.collaboratorId || prefillCollab?.id,
+        selectedCollabId ||
+        draftInvoice?.collaboratorId ||
+        rectifyInvoice?.collaboratorId ||
+        prefillCollab?.id,
       collaboratorName:
+        selectedCollabName ||
         draftInvoice?.collaboratorName ||
         rectifyInvoice?.collaboratorName ||
         prefillCollab?.companyName ||
@@ -217,7 +333,7 @@ export function IssueInvoiceModal({
         draftInvoice?.rectifiedInvoiceNumber || rectifyInvoice?.invoiceNumber,
       rectificationReason: isRect ? rectificationReason.trim() : undefined,
       rectificationType: isRect ? rectificationType : undefined,
-      notes: notes.trim() || undefined,
+      notes: mergedNotes || undefined,
       createdBy: adminEmail || 'admin',
       draftInvoiceId: draftInvoice?.id,
     };
@@ -365,9 +481,87 @@ export function IssueInvoiceModal({
           </div>
 
           <div className="grid grid-cols-1 gap-3 border border-[#14263D]/12 bg-[#F5F6F7] p-3 sm:grid-cols-2">
-            <p className="sm:col-span-2 text-[11px] font-bold uppercase tracking-wide text-[#14263D]">
-              Datos fiscales del destinatario
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#14263D]">
+                Datos fiscales del destinatario
+              </p>
+              {selectedCollabId && (
+                <div className="inline-flex items-center gap-1.5 border border-[#005AA7]/30 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#005AA7]">
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>Colaborador: {selectedCollabName || recipientName}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCollabId('');
+                      setSelectedCollabName('');
+                    }}
+                    className="ml-1 cursor-pointer text-[#5a6470] hover:text-[#9b1c1c]"
+                    title="Desvincular colaborador"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {collaborators.length > 0 && (
+              <div className="relative sm:col-span-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#5a6470]" />
+                  <input
+                    type="text"
+                    value={collabQuery}
+                    onFocus={() => setCollabDropdownOpen(true)}
+                    onBlur={() => window.setTimeout(() => setCollabDropdownOpen(false), 150)}
+                    onChange={(e) => {
+                      setCollabQuery(e.target.value);
+                      setCollabDropdownOpen(true);
+                    }}
+                    placeholder="Buscar colaborador cargado (nombre, NIF/CIF, email o teléfono)..."
+                    className={`${inputClass} pl-8`}
+                  />
+                </div>
+                {collabDropdownOpen && (
+                  <div className="absolute right-0 left-0 z-20 mt-1 max-h-52 overflow-y-auto border border-[#14263D]/20 bg-white shadow-lg">
+                    {filteredCollaborators.length === 0 ? (
+                      <p className="px-3 py-2 text-[11px] text-[#5a6470]">
+                        No hay colaboradores que coincidan con «{collabQuery}».
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-[#14263D]/10">
+                        {filteredCollaborators.map((c) => (
+                          <li key={c.id}>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handlePickCollaborator(c);
+                              }}
+                              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#eef5fb]"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-[#14263D]">
+                                  {c.companyName}
+                                </p>
+                                <p className="truncate text-[10px] text-[#5a6470]">
+                                  {c.contactName}
+                                  {c.taxId ? ` · ${c.taxId}` : ''}
+                                  {c.email ? ` · ${c.email}` : ''}
+                                </p>
+                              </div>
+                              <span className="shrink-0 text-[10px] font-semibold text-[#005AA7]">
+                                Rellenar
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
                 Razón social / Nombre *
@@ -412,6 +606,106 @@ export function IssueInvoiceModal({
               />
             </div>
           </div>
+
+          {(leads.length > 0 || prefillLead) && (
+            <div className="space-y-3 border border-[#005AA7]/20 bg-[#f4f8fc] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#005AA7]">
+                  Asociar a expediente e hitos de obra (opcional)
+                </p>
+                {selectedCollabId && (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-[#35506d]">
+                    <input
+                      type="checkbox"
+                      checked={showAllLeads}
+                      onChange={(e) => setShowAllLeads(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#005AA7]"
+                    />
+                    Mostrar todas las obras
+                  </label>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    Expediente / obra
+                  </label>
+                  <select
+                    value={selectedLeadId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedLeadId(nextId);
+                      setSelectedMilestoneId('');
+                      const found = leads.find((l) => l.id === nextId);
+                      if (found && !selectedCollabId && found.collaboratorId) {
+                        const c = collaborators.find((col) => col.id === found.collaboratorId);
+                        if (c && !recipientName.trim()) {
+                          handlePickCollaborator(c);
+                        }
+                      }
+                    }}
+                    className={inputClass}
+                  >
+                    <option value="">Sin vincular a obra</option>
+                    {availableLeads.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.referenceId} · {l.serviceType} ({l.location}) — {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    Hito de la obra
+                  </label>
+                  {selectedLeadId ? (
+                    leadMilestones.length > 0 ? (
+                      <div className="flex gap-1.5">
+                        <select
+                          value={selectedMilestoneId}
+                          onChange={(e) => setSelectedMilestoneId(e.target.value)}
+                          className={inputClass}
+                        >
+                          <option value="">Sin hito específico</option>
+                          {leadMilestones.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              [{m.completed ? 'Completado' : 'Pendiente'}] {m.phase} · {m.title}
+                              {m.date ? ` (${m.date})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedMilestone && (
+                          <button
+                            type="button"
+                            onClick={handleUseMilestoneInConcept}
+                            className="shrink-0 cursor-pointer border border-[#005AA7]/35 bg-white px-2 text-[10px] font-semibold text-[#005AA7] hover:bg-[#e6f0fa]"
+                            title="Copiar este hito a la primera línea de concepto"
+                          >
+                            A concepto
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="border border-[#14263D]/12 bg-white px-2.5 py-2 text-[11px] text-[#5a6470]">
+                        Este expediente no tiene hitos creados en su ficha.
+                      </p>
+                    )
+                  ) : (
+                    <p className="border border-[#14263D]/12 bg-white px-2.5 py-2 text-[11px] text-[#5a6470]">
+                      Selecciona primero un expediente para elegir hito.
+                    </p>
+                  )}
+                </div>
+              </div>
+              {selectedMilestone && (
+                <p className="text-[10px] font-medium text-[#005AA7]">
+                  Se guardará en observaciones de la factura: «Hito asociado:{' '}
+                  {selectedMilestone.phase} · {selectedMilestone.title}
+                  {selectedMilestone.date ? ` (${selectedMilestone.date})` : ''}».
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">

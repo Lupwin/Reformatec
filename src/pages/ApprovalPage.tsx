@@ -377,11 +377,19 @@ export function ApprovalPage({ onNavigate }: ApprovalPageProps) {
                     {record.docVersion ? ` · v${record.docVersion}` : ''}
                   </p>
                 )}
-                <div className="mt-3 flex justify-end border-t border-[#14263D]/10 pt-2">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#14263D]/10 pt-2">
+                  {record.kind === 'contrato' ? (
+                    <p className="text-[10px] text-[#5a6470]">
+                      ¿Prefieres certificado digital? Descarga el PDF, fírmalo con FNMT / DNIe /
+                      Cl@ve (AutoFirma o Adobe) y envíalo por correo o WhatsApp a {config.brandName}.
+                    </p>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={handleDownloadReceiptPdf}
-                    className="inline-flex cursor-pointer items-center gap-1.5 border border-[#14263D]/25 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#14263D] hover:bg-[#eef2f6]"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-[#14263D]/25 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#14263D] hover:bg-[#eef2f6]"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Descargar copia PDF{signatureDataUrl ? ' (con firma)' : ''}

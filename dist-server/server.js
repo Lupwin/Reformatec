@@ -2225,9 +2225,14 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path3.resolve(__dirname2, "dist");
-    const indexPath = path3.resolve(distDir, "index.html");
-    if (fs3.existsSync(distDir) && fs3.existsSync(indexPath)) {
+    const distCandidates = [
+      path3.resolve(__dirname2, "..", "dist"),
+      path3.resolve(__dirname2, "dist"),
+      path3.resolve(process.cwd(), "dist")
+    ];
+    const distDir = distCandidates.find((dir) => fs3.existsSync(path3.resolve(dir, "index.html")));
+    if (distDir) {
+      const indexPath = path3.resolve(distDir, "index.html");
       const baseIndexHtml = fs3.readFileSync(indexPath, "utf-8");
       app.use(express.static(distDir, { index: false }));
       app.get("*", (req, res) => {

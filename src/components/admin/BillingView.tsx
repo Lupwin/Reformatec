@@ -1,9 +1,7 @@
 import {
   AlertTriangle,
   Banknote,
-  Building2,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Download,
   FileText,
@@ -57,6 +55,7 @@ import {
   getQuarterInfo,
   isLeadWon,
 } from './adminUtils';
+import { BillingCollaboratorSummary } from './BillingCollaboratorSummary';
 
 import {
   type ContractRecord,
@@ -72,8 +71,17 @@ interface BillingViewProps {
   contracts?: ContractRecord[];
   invoices?: InvoiceRecord[];
   opsSettings?: AdminOperationalSettings;
+  defaultIrpfRate?: number;
   canManageBilling?: boolean;
   onNewInvoice?: () => void;
+  onCreateInvoiceForEntry?: (payload: {
+    lead: LeadRecord;
+    collab?: CollaboratorRecord;
+    amount: number;
+    concept: string;
+    paymentId?: string;
+    isRemainder?: boolean;
+  }) => void;
   onEditDraft?: (inv: InvoiceRecord) => void;
   onRectifyInvoice?: (inv: InvoiceRecord) => void;
   onInvoicesChanged?: () => void;
@@ -113,8 +121,10 @@ export function BillingView({
   contracts = [],
   invoices = [],
   opsSettings,
+  defaultIrpfRate,
   canManageBilling = false,
   onNewInvoice,
+  onCreateInvoiceForEntry,
   onEditDraft,
   onRectifyInvoice,
   onInvoicesChanged,
@@ -141,6 +151,17 @@ export function BillingView({
     for (const c of collaborators) map.set(c.companyName.trim().toLowerCase(), c);
     return map;
   }, [collaborators]);
+
+  const invoicedBaseByLeadId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const inv of invoices) {
+      if (!inv.leadId) continue;
+      if (inv.status === 'borrador' || inv.status === 'anulada') continue;
+      const prev = map.get(inv.leadId) || 0;
+      map.set(inv.leadId, Math.round((prev + inv.baseAmount) * 100) / 100);
+    }
+    return map;
+  }, [invoices]);
 
   const billingItems = useMemo<BillingEntry[]>(() => {
     const entries: BillingEntry[] = [];
@@ -278,7 +299,9 @@ export function BillingView({
   const [selectedQuarter, setSelectedQuarter] = useState<'todos' | 1 | 2 | 3 | 4>('todos');
   const [billingFilter, setBillingFilter] = useState<'todos' | CommissionBillingType>('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | CommissionStatus>('todos');
-  const [irpfPercent, setIrpfPercent] = useState<(typeof IRPF_OPTIONS)[number]>(15);
+  const configuredIrpf =
+    defaultIrpfRate ?? siteConfig.commissionConfig?.defaultIrpfRate ?? 0;
+  const [irpfPercent, setIrpfPercent] = useState<number>(configuredIrpf);
   const [activeBreakdown, setActiveBreakdown] = useState<BreakdownPanel>(null);
 
   // Quick invoice / collected states (keyed by entryKey)
@@ -915,20 +938,22 @@ export function BillingView({
           <div className="flex items-center gap-2 text-xs">
             <span className="font-semibold text-[#14263D]">IRPF:</span>
             <div className="flex items-center border border-[#14263D]/20 bg-[#F5F6F7] p-0.5">
-              {IRPF_OPTIONS.map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setIrpfPercent(rate)}
-                  className={`cursor-pointer px-2 py-1 text-xs font-semibold tabular-nums transition-colors ${
-                    irpfPercent === rate
-                      ? 'bg-[#005AA7] text-white'
-                      : 'text-[#5a6470] hover:text-[#14263D]'
-                  }`}
-                >
-                  {rate}%
-                </button>
-              ))}
+              {Array.from(new Set<number>([...IRPF_OPTIONS, configuredIrpf]))
+                .sort((a, b) => a - b)
+                .map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => setIrpfPercent(rate)}
+                    className={`cursor-pointer px-2 py-1 text-xs font-semibold tabular-nums transition-colors ${
+                      irpfPercent === rate
+                        ? 'bg-[#005AA7] text-white'
+                        : 'text-[#5a6470] hover:text-[#14263D]'
+                    }`}
+                  >
+                    {rate}%
+                  </button>
+                ))}
             </div>
           </div>
         </div>
@@ -1087,89 +1112,13 @@ export function BillingView({
       </section>
 
       {/* Collapsible grouping by collaborator */}
-      <section className="border border-[#14263D]/12 bg-white">
-        <button
-          type="button"
-          onClick={() => setShowCollabGrouping((v) => !v)}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#F5F6F7]"
-        >
-          <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#14263D]">
-            <Building2 className="h-4 w-4 text-[#005AA7]" />
-            Resumen agrupado por colaborador · {periodLabel} ({collaboratorSummary.length})
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 text-[#5a6470] transition-transform ${
-              showCollabGrouping ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-        {showCollabGrouping && (
-          <div className="overflow-x-auto border-t border-[#14263D]/10">
-            {collaboratorSummary.length === 0 ? (
-              <p className="px-4 py-5 text-xs text-[#5a6470]">
-                No hay operaciones por colaborador en {periodLabel}.
-              </p>
-            ) : (
-              <table className="w-full min-w-[780px] text-left text-xs">
-                <thead className="border-b border-[#14263D]/10 bg-[#F5F6F7] text-[10px] font-semibold uppercase tracking-wide text-[#5a6470]">
-                  <tr>
-                    <th className="px-4 py-2.5">Colaborador</th>
-                    <th className="px-4 py-2.5 text-center">Obras</th>
-                    <th className="px-4 py-2.5 text-right">Devengada</th>
-                    <th className="px-4 py-2.5 text-right">Facturada</th>
-                    <th className="px-4 py-2.5 text-right">Cobrada</th>
-                    <th className="px-4 py-2.5 text-right">Pend. facturar</th>
-                    <th className="px-4 py-2.5 text-right">Histórico s/f</th>
-                    <th className="px-4 py-2.5">Proyectos</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#14263D]/10">
-                  {collaboratorSummary.map((c) => (
-                    <tr key={c.key} className="hover:bg-[#F5F6F7]">
-                      <td className="px-4 py-2.5 font-semibold text-[#14263D]">{c.name}</td>
-                      <td className="px-4 py-2.5 text-center tabular-nums">{c.wonCount}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#8a6328]">
-                        {formatEur(c.accrued)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#005AA7]">
-                        {formatEur(c.invoiced)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#15803d]">
-                        {formatEur(c.collected)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#8a6328]">
-                        {formatEur(c.pendingToInvoice)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#9b1c1c]">
-                        {c.legacyCash > 0 ? formatEur(c.legacyCash) : '—'}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap gap-1">
-                          {c.leads.slice(0, 5).map((l) => (
-                            <button
-                              key={l.id}
-                              type="button"
-                              onClick={() => onOpenLead(l)}
-                              className="cursor-pointer border border-[#14263D]/15 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#005AA7] hover:bg-[#e6f0fa]"
-                            >
-                              {l.referenceId}
-                            </button>
-                          ))}
-                          {c.leads.length > 5 && (
-                            <span className="text-[10px] text-[#5a6470]">
-                              +{c.leads.length - 5}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-      </section>
+      <BillingCollaboratorSummary
+        rows={collaboratorSummary}
+        periodLabel={periodLabel}
+        expanded={showCollabGrouping}
+        onToggleExpanded={() => setShowCollabGrouping((v) => !v)}
+        onOpenLead={onOpenLead}
+      />
 
       {/* KPI cards — all interactive for detailed histories */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -1364,9 +1313,21 @@ export function BillingView({
                       typeof item.totalQuote === 'number'
                         ? item.totalQuote
                         : item.lead.quoteAmount;
+                    const alreadyInvoiced = item.lead.id
+                      ? invoicedBaseByLeadId.get(item.lead.id) || 0
+                      : 0;
+                    const hasPartialInvoiced =
+                      !item.paymentId && !item.isRemainder && alreadyInvoiced > 0.01;
+                    const invoiceableAmount =
+                      item.paymentId || item.isRemainder
+                        ? Math.max(0, Math.round(item.base * 100) / 100)
+                        : Math.max(
+                            0,
+                            Math.round((item.base - Math.max(0, alreadyInvoiced)) * 100) / 100,
+                          );
                     const waUrl = item.collab
                       ? `https://wa.me/${formatPhoneForWa(item.collab.phone)}?text=${encodeURIComponent(
-                          `Hola ${item.collab.contactName.split(' ')[0] || item.collab.companyName}, respecto a la obra ${item.lead.referenceId} (${item.lead.serviceType} en ${item.lead.location})${item.entryLabel ? ` - ${item.entryLabel}` : ''}, ¿me confirmas los datos fiscales para emitir la factura de la comisión (${formatEur(item.base)} + IVA)?`,
+                          `Hola ${item.collab.contactName.split(' ')[0] || item.collab.companyName}, respecto a la obra ${item.lead.referenceId} (${item.lead.serviceType} en ${item.lead.location})${item.entryLabel ? ` - ${item.entryLabel}` : ''}, ¿me confirmas los datos fiscales para emitir la factura de la comisión (${formatEur(invoiceableAmount || item.base)} + IVA)?`,
                         )}`
                       : null;
                     return (
@@ -1418,6 +1379,13 @@ export function BillingView({
                                 ? ` (${item.lead.commissionPercent}%)`
                                 : ''}
                             </p>
+                            {hasPartialInvoiced && (
+                              <p className="text-[11px] font-semibold text-[#005AA7]">
+                                {invoiceableAmount > 0.01
+                                  ? `Ya facturado en panel: ${formatEur(alreadyInvoiced)} · Disponible para facturar: ${formatEur(invoiceableAmount)}`
+                                  : `Ya facturado íntegramente desde el panel (${formatEur(alreadyInvoiced)} base).`}
+                              </p>
+                            )}
                             {item.collab && (
                               <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-[#5a6470]">
                                 <span>Contacto: {item.collab.contactName}</span>
@@ -1456,11 +1424,11 @@ export function BillingView({
                                 {formatEur(item.base)}
                               </p>
                               <p className="text-[11px] text-[#5a6470]">
-                                + IVA 21%: {formatEur(item.base * IVA_RATE)}
+                                + IVA {vatRatePercent}%: {formatEur(item.base * IVA_RATE)}
                               </p>
                             </div>
                             {!isInvoicing && (
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={() => onOpenLead(item.lead)}
@@ -1468,6 +1436,28 @@ export function BillingView({
                                 >
                                   Abrir ficha
                                 </button>
+                                {canManageBilling &&
+                                  onCreateInvoiceForEntry &&
+                                  invoiceableAmount > 0.01 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onCreateInvoiceForEntry({
+                                          lead: item.lead,
+                                          collab: item.collab,
+                                          amount: invoiceableAmount,
+                                          concept: `Comisión de intermediación · ${item.lead.referenceId} · ${item.lead.serviceType} en ${item.lead.location}${item.entryLabel ? ` (${item.entryLabel})` : ''}`,
+                                          paymentId: item.paymentId,
+                                          isRemainder: item.isRemainder,
+                                        })
+                                      }
+                                      className="inline-flex cursor-pointer items-center gap-1 bg-[#005AA7] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#004682]"
+                                      title="Abrir factura pre-rellenada en el panel con el importe disponible"
+                                    >
+                                      <Receipt className="h-3 w-3" />
+                                      Crear factura
+                                    </button>
+                                  )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1475,8 +1465,9 @@ export function BillingView({
                                     setDraftInvoiceNum(item.invoiceNumber || '');
                                   }}
                                   className="cursor-pointer bg-[#14263D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e3756]"
+                                  title="Registrar número de factura emitida en Holded u otro programa externo"
                                 >
-                                  Marcar facturada
+                                  Nº factura externa
                                 </button>
                               </div>
                             )}
@@ -1489,8 +1480,8 @@ export function BillingView({
                               type="text"
                               value={draftInvoiceNum}
                               onChange={(e) => setDraftInvoiceNum(e.target.value)}
-                              placeholder="Nº de factura (ej. 2026-001)"
-                              className="w-56 border border-[#14263D]/20 bg-white px-2.5 py-1.5 font-mono text-xs"
+                              placeholder="Nº factura (Holded / externa, ej. 2026-001)"
+                              className="w-72 border border-[#14263D]/20 bg-white px-2.5 py-1.5 font-mono text-xs"
                             />
                             <button
                               type="button"
@@ -1550,7 +1541,7 @@ export function BillingView({
                   )}
                   <h3 className="text-sm font-bold text-[#14263D]">
                     {activeBreakdown === 'iva'
-                      ? `Desglose IVA repercutido (21%) · ${periodLabel}`
+                      ? `Desglose IVA repercutido (${vatRatePercent}%) · ${periodLabel}`
                       : activeBreakdown === 'irpf'
                         ? `Desglose retención IRPF (${irpfPercent}%) · ${periodLabel}`
                         : `Historial facturado y cobrado · ${periodLabel}`}{' '}
@@ -1574,7 +1565,7 @@ export function BillingView({
                   <p className="text-sm font-bold text-[#14263D]">{formatEur(totals.baseIssued)}</p>
                 </div>
                 <div>
-                  <span className="text-[#5a6470]">IVA repercutido (21%)</span>
+                  <span className="text-[#5a6470]">IVA repercutido ({vatRatePercent}%)</span>
                   <p className="text-sm font-bold text-[#005AA7]">{formatEur(totals.ivaIssued)}</p>
                 </div>
                 <div>
@@ -1603,7 +1594,7 @@ export function BillingView({
                         <th className="px-4 py-2.5">Obra / Cliente</th>
                         <th className="px-4 py-2.5">Colaborador</th>
                         <th className="px-4 py-2.5 text-right">Base imp.</th>
-                        <th className="px-4 py-2.5 text-right">IVA 21%</th>
+                        <th className="px-4 py-2.5 text-right">IVA {vatRatePercent}%</th>
                         <th className="px-4 py-2.5 text-right">IRPF {irpfPercent}%</th>
                         <th className="px-4 py-2.5 text-right">Total factura</th>
                         <th className="px-4 py-2.5 text-right">Estado / Acción</th>
@@ -1882,7 +1873,7 @@ export function BillingView({
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#5a6470]">IVA 21%:</dt>
+                <dt className="text-[#5a6470]">IVA {vatRatePercent}%:</dt>
                 <dd>
                   {q.iva > 0 ? (
                     <button
@@ -1961,7 +1952,7 @@ export function BillingView({
               <th className="px-4 py-3">Referencia</th>
               <th className="px-4 py-3">Colaborador</th>
               <th className="px-4 py-3 text-right">Base</th>
-              <th className="px-4 py-3 text-right">IVA 21%</th>
+              <th className="px-4 py-3 text-right">IVA {vatRatePercent}%</th>
               <th className="px-4 py-3 text-right">IRPF {irpfPercent}%</th>
               <th className="px-4 py-3 text-right">Neto est.</th>
               <th className="px-4 py-3">Estado</th>

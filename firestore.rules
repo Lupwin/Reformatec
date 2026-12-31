@@ -200,7 +200,7 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function isValidLeadUpdate(data) {
+    function isValidLeadUpdate(data, changed) {
       return data.keys().hasAll([
           'referenceId',
           'sequenceNumber',
@@ -274,89 +274,142 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && isValidLeadCore(data)
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000))
-        && (!('collaboratorName' in data)
+        && !changed.hasAny([
+          'referenceId',
+          'sequenceNumber',
+          'year',
+          'privacyAccepted',
+          'attachmentsCount',
+          'source',
+          'createdAt'
+        ])
+        && (!('serviceType' in changed)
+          || (data.serviceType is string
+            && data.serviceType in [
+              'Reforma integral',
+              'Cocina',
+              'Baño',
+              'Local comercial',
+              'Instalaciones',
+              'Otros trabajos'
+            ]))
+        && (!('location' in changed)
+          || (data.location is string && data.location.size() >= 2 && data.location.size() <= 120))
+        && (!('surfaceM2' in changed) || !('surfaceM2' in data)
+          || ((data.surfaceM2 is int || data.surfaceM2 is float)
+            && data.surfaceM2 > 0
+            && data.surfaceM2 <= 10000))
+        && (!('timeline' in changed)
+          || (data.timeline is string
+            && data.timeline in [
+              'Lo antes posible',
+              'En 1-3 meses',
+              'En 3-6 meses',
+              'Solo estoy valorando opciones'
+            ]))
+        && (!('budget' in changed)
+          || (data.budget is string
+            && data.budget in [
+              'Menos de 5.000 €',
+              'Entre 5.000 y 15.000 €',
+              'Entre 15.000 y 30.000 €',
+              'Más de 30.000 €',
+              'Todavía no lo sé'
+            ]))
+        && (!('description' in changed)
+          || (data.description is string && data.description.size() >= 10 && data.description.size() <= 3000))
+        && (!('name' in changed)
+          || (data.name is string && data.name.size() >= 2 && data.name.size() <= 120))
+        && (!('phone' in changed)
+          || (data.phone is string
+            && data.phone.size() >= 7
+            && data.phone.size() <= 30
+            && data.phone.matches('^[0-9+() .-]+$')))
+        && (!('email' in changed) || isValidEmail(data.email))
+        && (!('status' in changed)
+          || (data.status is string
+            && data.status in ['nuevo', 'buscando_colaborador', 'presupuestado', 'cerrado']))
+        && (!('notes' in changed) || !('notes' in data) || (data.notes is string && data.notes.size() <= 4000))
+        && (!('collaboratorName' in changed) || !('collaboratorName' in data)
           || (data.collaboratorName is string && data.collaboratorName.size() <= 160))
-        && (!('quoteAmount' in data)
+        && (!('quoteAmount' in changed) || !('quoteAmount' in data)
           || ((data.quoteAmount is int || data.quoteAmount is float)
             && data.quoteAmount >= 0
             && data.quoteAmount <= 10000000))
-        && (!('commissionPercent' in data)
+        && (!('commissionPercent' in changed) || !('commissionPercent' in data)
           || ((data.commissionPercent is int || data.commissionPercent is float)
             && data.commissionPercent >= 0
             && data.commissionPercent <= 100))
-        && (!('commissionAmount' in data)
+        && (!('commissionAmount' in changed) || !('commissionAmount' in data)
           || ((data.commissionAmount is int || data.commissionAmount is float)
             && data.commissionAmount >= 0
             && data.commissionAmount <= 10000000))
-        && (!('commissionStatus' in data)
+        && (!('commissionStatus' in changed) || !('commissionStatus' in data)
           || (data.commissionStatus is string
             && data.commissionStatus in ['pendiente', 'pendiente_devengo', 'devengada', 'facturada', 'cobrada']))
-        && (!('commissionPaidDate' in data) || isValidIsoDate(data.commissionPaidDate))
-        && (!('nextFollowUpDate' in data) || isValidIsoDate(data.nextFollowUpDate))
-        && (!('sentCollaborators' in data)
+        && (!('commissionPaidDate' in changed) || !('commissionPaidDate' in data) || isValidIsoDate(data.commissionPaidDate))
+        && (!('nextFollowUpDate' in changed) || !('nextFollowUpDate' in data) || isValidIsoDate(data.nextFollowUpDate))
+        && (!('sentCollaborators' in changed) || !('sentCollaborators' in data)
           || (data.sentCollaborators is string && data.sentCollaborators.size() <= 3000))
-        && (!('attachmentsCount' in data)
-          || (data.attachmentsCount is int && data.attachmentsCount >= 0 && data.attachmentsCount <= 3))
-        && (!('closureReason' in data)
+        && (!('closureReason' in changed) || !('closureReason' in data)
           || (data.closureReason is string
             && data.closureReason in ['ganada', 'precio', 'sin_respuesta', 'fuera_zona', 'cancelada']))
-        && (!('collaboratorId' in data) || isValidId(data.collaboratorId))
-        && (!('invoiceNumber' in data)
+        && (!('collaboratorId' in changed) || !('collaboratorId' in data) || isValidId(data.collaboratorId))
+        && (!('invoiceNumber' in changed) || !('invoiceNumber' in data)
           || (data.invoiceNumber is string && data.invoiceNumber.size() <= 40))
-        && (!('commissionBillingType' in data)
+        && (!('commissionBillingType' in changed) || !('commissionBillingType' in data)
           || (data.commissionBillingType is string
             && data.commissionBillingType in ['facturable', 'efectivo']))
-        && (!('quoteAddonsJson' in data)
+        && (!('quoteAddonsJson' in changed) || !('quoteAddonsJson' in data)
           || (data.quoteAddonsJson is string && data.quoteAddonsJson.size() <= 16000))
-        && (!('commissionPaymentsJson' in data)
+        && (!('commissionPaymentsJson' in changed) || !('commissionPaymentsJson' in data)
           || (data.commissionPaymentsJson is string && data.commissionPaymentsJson.size() <= 12000))
-        && (!('assignedDate' in data) || isValidIsoDate(data.assignedDate))
-        && (!('acceptedQuoteDate' in data) || isValidIsoDate(data.acceptedQuoteDate))
-        && (!('quoteVersionsJson' in data)
+        && (!('assignedDate' in changed) || !('assignedDate' in data) || isValidIsoDate(data.assignedDate))
+        && (!('acceptedQuoteDate' in changed) || !('acceptedQuoteDate' in data) || isValidIsoDate(data.acceptedQuoteDate))
+        && (!('quoteVersionsJson' in changed) || !('quoteVersionsJson' in data)
           || (data.quoteVersionsJson is string && data.quoteVersionsJson.size() <= 8000))
-        && (!('commissionMode' in data)
+        && (!('commissionMode' in changed) || !('commissionMode' in data)
           || (data.commissionMode is string
             && data.commissionMode in ['hibrida', 'porcentaje', 'fijo', 'tramo']))
-        && (!('commissionTierLabel' in data)
+        && (!('commissionTierLabel' in changed) || !('commissionTierLabel' in data)
           || (data.commissionTierLabel is string && data.commissionTierLabel.size() <= 120))
-        && (!('commissionFixedAmount' in data)
+        && (!('commissionFixedAmount' in changed) || !('commissionFixedAmount' in data)
           || ((data.commissionFixedAmount is int || data.commissionFixedAmount is float)
             && data.commissionFixedAmount >= 0
             && data.commissionFixedAmount <= 10000000))
-        && (!('collabPaymentsJson' in data)
+        && (!('collabPaymentsJson' in changed) || !('collabPaymentsJson' in data)
           || (data.collabPaymentsJson is string && data.collabPaymentsJson.size() <= 12000))
-        && (!('incidentsJson' in data)
+        && (!('incidentsJson' in changed) || !('incidentsJson' in data)
           || (data.incidentsJson is string && data.incidentsJson.size() <= 8000))
-        && (!('acquisitionCost' in data)
+        && (!('acquisitionCost' in changed) || !('acquisitionCost' in data)
           || ((data.acquisitionCost is int || data.acquisitionCost is float)
             && data.acquisitionCost >= 0
             && data.acquisitionCost <= 1000000))
-        && (!('commissionTermsSnapshotJson' in data)
+        && (!('commissionTermsSnapshotJson' in changed) || !('commissionTermsSnapshotJson' in data)
           || (data.commissionTermsSnapshotJson is string && data.commissionTermsSnapshotJson.size() <= 4000))
-        && (!('commissionOverrideReason' in data)
+        && (!('commissionOverrideReason' in changed) || !('commissionOverrideReason' in data)
           || (data.commissionOverrideReason is string && data.commissionOverrideReason.size() <= 400))
-        && (!('commissionPaymentMethod' in data)
+        && (!('commissionPaymentMethod' in changed) || !('commissionPaymentMethod' in data)
           || (data.commissionPaymentMethod is string
             && data.commissionPaymentMethod in ['transferencia', 'tarjeta', 'efectivo', 'bizum', 'otro']))
-        && (!('auditLogJson' in data)
+        && (!('auditLogJson' in changed) || !('auditLogJson' in data)
           || (data.auditLogJson is string && data.auditLogJson.size() <= 16000))
-        && (!('clientAccountId' in data) || isValidId(data.clientAccountId))
-        && (!('propertyId' in data) || isValidId(data.propertyId))
-        && (!('propertyLabel' in data)
+        && (!('clientAccountId' in changed) || !('clientAccountId' in data) || isValidId(data.clientAccountId))
+        && (!('propertyId' in changed) || !('propertyId' in data) || isValidId(data.propertyId))
+        && (!('propertyLabel' in changed) || !('propertyLabel' in data)
           || (data.propertyLabel is string && data.propertyLabel.size() <= 200))
-        && (!('projectRolesJson' in data)
+        && (!('projectRolesJson' in changed) || !('projectRolesJson' in data)
           || (data.projectRolesJson is string && data.projectRolesJson.size() <= 4000))
-        && (!('source' in data) || (data.source is string && data.source.size() <= 160))
-        && (!('milestonesJson' in data) || (data.milestonesJson is string && data.milestonesJson.size() <= 12000))
-        && (!('latestSurveyRating' in data)
+        && (!('milestonesJson' in changed) || !('milestonesJson' in data)
+          || (data.milestonesJson is string && data.milestonesJson.size() <= 12000))
+        && (!('latestSurveyRating' in changed) || !('latestSurveyRating' in data)
           || ((data.latestSurveyRating is int || data.latestSurveyRating is float)
             && data.latestSurveyRating >= 1
             && data.latestSurveyRating <= 5))
-        && (!('latestSurveyComment' in data)
+        && (!('latestSurveyComment' in changed) || !('latestSurveyComment' in data)
           || (data.latestSurveyComment is string && data.latestSurveyComment.size() <= 1000))
-        && (!('portalSyncedAt' in data) || (data.portalSyncedAt is string && data.portalSyncedAt.size() <= 40))
+        && (!('portalSyncedAt' in changed) || !('portalSyncedAt' in data)
+          || (data.portalSyncedAt is string && data.portalSyncedAt.size() <= 40))
         && data.updatedAt == request.time;
     }
 
@@ -616,72 +669,13 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     // /leads/{leadId} — STRICT PII ISOLATION
     // ------------------------------------------------------------------
-    match /leads/{leadId} {
-      allow get: if isValidId(leadId) && canReadAdmin();
-      allow list: if canReadAdmin();
-
-      allow create: if isValidId(leadId)
-        && isValidLeadCreate(incoming())
-        && isCounterSyncedForLead(incoming(), leadId);
-
-      allow update: if isValidId(leadId)
-        && isValidLeadUpdate(incoming())
-        && incoming().referenceId == existing().referenceId
-        && incoming().sequenceNumber == existing().sequenceNumber
-        && incoming().year == existing().year
-        && incoming().privacyAccepted == existing().privacyAccepted
-        && incoming().createdAt == existing().createdAt
+    function isAllowedLeadUpdate(leadId, d, e) {
+      let changed = d.diff(e).affectedKeys();
+      return isValidId(leadId)
+        && isValidLeadUpdate(d, changed)
         && (
-          (canEditOps() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'serviceType',
-            'location',
-            'surfaceM2',
-            'timeline',
-            'budget',
-            'description',
-            'name',
-            'phone',
-            'email',
-            'status',
-            'notes',
-            'collaboratorName',
-            'collaboratorId',
-            'quoteAmount',
-            'commissionPercent',
-            'commissionAmount',
-            'commissionStatus',
-            'commissionPaidDate',
-            'invoiceNumber',
-            'commissionBillingType',
-            'quoteAddonsJson',
-            'commissionPaymentsJson',
-            'assignedDate',
-            'acceptedQuoteDate',
-            'quoteVersionsJson',
-            'commissionMode',
-            'commissionTierLabel',
-            'commissionFixedAmount',
-            'collabPaymentsJson',
-            'incidentsJson',
-            'acquisitionCost',
-            'commissionTermsSnapshotJson',
-            'commissionOverrideReason',
-            'commissionPaymentMethod',
-            'auditLogJson',
-            'clientAccountId',
-            'propertyId',
-            'propertyLabel',
-            'projectRolesJson',
-            'closureReason',
-            'nextFollowUpDate',
-            'sentCollaborators',
-            'milestonesJson',
-            'latestSurveyRating',
-            'latestSurveyComment',
-            'portalSyncedAt',
-            'updatedAt'
-          ]))
-          || (canManageBilling() && incoming().diff(existing()).affectedKeys().hasOnly([
+          canEditOps()
+          || (canManageBilling() && changed.hasOnly([
             'commissionStatus',
             'commissionPaidDate',
             'invoiceNumber',
@@ -692,6 +686,17 @@ service cloud.firestore {
             'updatedAt'
           ]))
         );
+    }
+
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && canReadAdmin();
+      allow list: if canReadAdmin();
+
+      allow create: if isValidId(leadId)
+        && isValidLeadCreate(incoming())
+        && isCounterSyncedForLead(incoming(), leadId);
+
+      allow update: if isAllowedLeadUpdate(leadId, incoming(), existing());
 
       allow delete: if isValidId(leadId) && canManageConfig();
     }

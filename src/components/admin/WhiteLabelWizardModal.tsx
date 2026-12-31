@@ -9,11 +9,13 @@ import {
   type EditableSiteConfig,
   saveAdminSiteConfig,
 } from '../../services/siteConfigStore';
+import { type CommissionConfig } from '../../utils/commissions';
 import { useSiteConfig } from '../SiteConfigProvider';
 
 interface WhiteLabelWizardModalProps {
   settings: AdminOperationalSettings;
   onSettingsSaved: (next: AdminOperationalSettings) => void;
+  onCommissionConfigSaved?: (cfg: CommissionConfig) => void;
   onClose: () => void;
 }
 
@@ -28,6 +30,7 @@ const STEPS = [
 export function WhiteLabelWizardModal({
   settings,
   onSettingsSaved,
+  onCommissionConfigSaved,
   onClose,
 }: WhiteLabelWizardModalProps) {
   const { config, setConfigLocal } = useSiteConfig();
@@ -46,6 +49,7 @@ export function WhiteLabelWizardModal({
         saveAdminOperationalSettings(opsDraft),
         savePrivateCommissionConfig(siteDraft.commissionConfig),
       ]);
+      onCommissionConfigSaved?.(siteDraft.commissionConfig);
       setConfigLocal(siteDraft);
       onSettingsSaved(opsDraft);
       onClose();
@@ -228,6 +232,46 @@ export function WhiteLabelWizardModal({
                   value={opsDraft.paymentDueDays}
                   onChange={(e) =>
                     setOpsDraft((p) => ({ ...p, paymentDueDays: Math.max(1, Number(e.target.value) || 15) }))
+                  }
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#14263D]">IVA habitual facturas (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={siteDraft.commissionConfig.defaultVatRate ?? 21}
+                  onChange={(e) =>
+                    setSiteDraft((p) => ({
+                      ...p,
+                      commissionConfig: {
+                        ...p.commissionConfig,
+                        defaultVatRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                      },
+                    }))
+                  }
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#14263D]">Retención IRPF habitual (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={siteDraft.commissionConfig.defaultIrpfRate ?? 0}
+                  onChange={(e) =>
+                    setSiteDraft((p) => ({
+                      ...p,
+                      commissionConfig: {
+                        ...p.commissionConfig,
+                        defaultIrpfRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                      },
+                    }))
                   }
                   className={`${inputClass} tabular-nums`}
                 />

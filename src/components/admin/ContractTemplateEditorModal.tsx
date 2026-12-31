@@ -37,11 +37,11 @@ export function ContractTemplateEditorModal({
   );
   const [active, setActive] = useState(template ? template.active : true);
   const [requiresLegalReview, setRequiresLegalReview] = useState(
-    template ? template.requiresLegalReview : true,
+    template ? template.requiresLegalReview : false,
   );
   const [legalWarning, setLegalWarning] = useState(
     template?.legalWarning ||
-      'BORRADOR SUJETO A REVISIÓN JURÍDICA. Revisa esta plantilla con tu asesor legal antes de su firma.',
+      'Revisa esta plantilla con tu asesor legal antes de su firma.',
   );
   const [changeLog, setChangeLog] = useState(template?.changeLog || '');
   const [body, setBody] = useState(template?.body || '');

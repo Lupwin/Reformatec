@@ -329,6 +329,9 @@ export function LeadDetailDrawer({
   const [newCollabPayAmount, setNewCollabPayAmount] = useState('');
   const [newCollabPayBase, setNewCollabPayBase] = useState('');
   const [newCollabPayVat, setNewCollabPayVat] = useState('');
+  const [newCollabPayVatRate, setNewCollabPayVatRate] = useState<number>(
+    siteConfig.commissionConfig.defaultVatRate ?? 21,
+  );
   const [newCollabPayMethod, setNewCollabPayMethod] = useState<CollabPaymentMethod>('transferencia');
   const [newCollabPayRef, setNewCollabPayRef] = useState('');
   const [newCollabPayNote, setNewCollabPayNote] = useState('');
@@ -829,14 +832,36 @@ export function LeadDetailDrawer({
     setQuoteVersions((prev) => prev.filter((v) => v.id !== id));
   };
 
-  const handleSplitVatNewCollabPay = () => {
-    const total = Number(newCollabPayAmount.replace(',', '.'));
-    if (!Number.isFinite(total) || total <= 0) return;
-    const vatRate = (siteConfig.commissionConfig.defaultVatRate ?? 21) / 100;
-    const base = round2(total / (1 + vatRate));
+  const applyVatBreakdown = (rawTotal: string, ratePercent: number) => {
+    const trimmed = rawTotal.trim();
+    if (!trimmed) {
+      setNewCollabPayBase('');
+      setNewCollabPayVat('');
+      return;
+    }
+    const total = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(total) || total <= 0) {
+      setNewCollabPayBase('');
+      setNewCollabPayVat('');
+      return;
+    }
+    const base = round2(total / (1 + ratePercent / 100));
     const vat = round2(total - base);
     setNewCollabPayBase(String(base));
     setNewCollabPayVat(String(vat));
+  };
+
+  const handleCollabPayAmountChange = (value: string) => {
+    setNewCollabPayAmount(value);
+    applyVatBreakdown(value, newCollabPayVatRate);
+  };
+
+  const handleSplitVatNewCollabPay = () => {
+    const stdRate = siteConfig.commissionConfig.defaultVatRate ?? 21;
+    const redRate = siteConfig.commissionConfig.defaultWorkReducedVatRate ?? 10;
+    const nextRate = newCollabPayVatRate === stdRate ? redRate : stdRate;
+    setNewCollabPayVatRate(nextRate);
+    applyVatBreakdown(newCollabPayAmount, nextRate);
   };
 
   const handleAddCollabPayment = () => {
@@ -3186,7 +3211,7 @@ export function LeadDetailDrawer({
                 min={0}
                 step="0.01"
                 value={newCollabPayAmount}
-                onChange={(e) => setNewCollabPayAmount(e.target.value)}
+                onChange={(e) => handleCollabPayAmountChange(e.target.value)}
                 placeholder="Total recibido €"
                 className={`${inputClass} tabular-nums`}
               />
@@ -3203,10 +3228,10 @@ export function LeadDetailDrawer({
                 <button
                   type="button"
                   onClick={handleSplitVatNewCollabPay}
-                  title="Calcular base sin IVA dividiendo entre 1,21"
+                  title={`IVA obra ${newCollabPayVatRate}% aplicado automáticamente. Pulsa para alternar entre ${siteConfig.commissionConfig.defaultVatRate ?? 21}% y ${siteConfig.commissionConfig.defaultWorkReducedVatRate ?? 10}%.`}
                   className="shrink-0 cursor-pointer border border-[#005AA7]/30 bg-white px-1.5 text-[10px] font-bold text-[#005AA7] hover:bg-[#e6f0fa]"
                 >
-                  ÷1,21
+                  ÷{String(1 + newCollabPayVatRate / 100).replace('.', ',')}
                 </button>
               </div>
               <input

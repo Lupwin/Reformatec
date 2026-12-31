@@ -224,7 +224,10 @@ export function ContractGeneratorModal({
       vars,
       activeTemplate.optionalClauses,
       selectedOptionalIds,
-    );
+    )
+      .split(/\n/)
+      .filter((l) => !/^AVISO(\s+IMPORTANTE)?:\s*Borrador de trabajo/i.test(l.trim()))
+      .join('\n');
   }, [activeTemplate, effectiveTemplateBody, vars, selectedOptionalIds]);
 
   const toggleOptionalClause = (clauseId: string) => {
@@ -470,8 +473,10 @@ export function ContractGeneratorModal({
                 <div className="mt-2 flex items-start gap-2 border border-[#C69A57]/50 bg-[#faf7f1] p-2.5 text-[11px] text-[#5a4218]">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8a6328]" />
                   <span>
-                    {activeTemplate.legalWarning ||
-                      'Borrador sujeto a revisión jurídica antes de su firma.'}
+                    {(activeTemplate.legalWarning || '').replace(
+                      /^BORRADOR SUJETO A REVISIÓN JURÍDICA\.?\s*/i,
+                      '',
+                    ) || 'Verifica las cláusulas e identificaciones antes de enviar el contrato.'}
                   </span>
                 </div>
               )}
@@ -692,7 +697,7 @@ export function ContractGeneratorModal({
                   }
                   className={inputClass}
                 >
-                  <option value="borrador">Borrador</option>
+                  <option value="borrador">En preparación</option>
                   <option value="pendiente_revision">Pendiente de revisión</option>
                 </select>
               </div>

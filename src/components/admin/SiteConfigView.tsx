@@ -20,6 +20,7 @@ import {
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { type ServiceZoneItem } from '../../config/site';
 import {
+  type CommissionConfig,
   COMMISSION_PAYMENT_METHOD_OPTIONS,
   type CommissionPaymentMethod,
   type CommissionTierRule,
@@ -55,12 +56,14 @@ export function SiteConfigView({
   onNotify,
   onDataPurged,
   onOpenWhiteLabelWizard,
+  onCommissionConfigSaved,
 }: {
   actorEmail?: string;
   actorRole?: string;
   onNotify?: (msg: string) => void;
   onDataPurged?: () => void;
   onOpenWhiteLabelWizard?: () => void;
+  onCommissionConfigSaved?: (cfg: CommissionConfig) => void;
 }) {
   const { config, setConfigLocal, refreshConfig } = useSiteConfig();
   const [draft, setDraft] = useState<EditableSiteConfig>(config);
@@ -235,6 +238,7 @@ export function SiteConfigView({
         saveAdminSiteConfig(draft),
         savePrivateCommissionConfig(draft.commissionConfig),
       ]);
+      onCommissionConfigSaved?.(draft.commissionConfig);
       setConfigLocal(draft);
       await refreshConfig();
       const msg = 'Configuración de la web guardada y publicada.';
@@ -922,6 +926,142 @@ export function SiteConfigView({
                 placeholder="Ej. Registro Mercantil de Madrid, Tomo..., Folio..., Hoja..."
                 className={inputClass}
               />
+            </div>
+
+            <div className="sm:col-span-2 mt-1 border-t border-[#C69A57]/40 bg-[#faf7f1] p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6328]">
+                Mis impuestos habituales (facturación e IRPF)
+              </p>
+              <p className="mt-0.5 text-[10px] text-[#5a4218]">
+                Se aplican por defecto al emitir facturas nuevas, en los desgloses de Facturación y
+                al calcular IVA en cobros del colaborador.
+              </p>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    IVA facturas (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={
+                      draft.commissionConfig.defaultVatRate ??
+                      DEFAULT_COMMISSION_CONFIG.defaultVatRate
+                    }
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        commissionConfig: {
+                          ...prev.commissionConfig,
+                          defaultVatRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        },
+                      }))
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                  <div className="mt-1 flex gap-1">
+                    {[21, 10, 0].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            commissionConfig: {
+                              ...prev.commissionConfig,
+                              defaultVatRate: v,
+                            },
+                          }))
+                        }
+                        className={`cursor-pointer border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                          (draft.commissionConfig.defaultVatRate ?? 21) === v
+                            ? 'border-[#14263D] bg-[#14263D] text-white'
+                            : 'border-[#14263D]/20 bg-white text-[#5a6470]'
+                        }`}
+                      >
+                        {v}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    IRPF habitual (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={draft.commissionConfig.defaultIrpfRate ?? 0}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        commissionConfig: {
+                          ...prev.commissionConfig,
+                          defaultIrpfRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        },
+                      }))
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                  <div className="mt-1 flex gap-1">
+                    {[0, 7, 15].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            commissionConfig: {
+                              ...prev.commissionConfig,
+                              defaultIrpfRate: v,
+                            },
+                          }))
+                        }
+                        className={`cursor-pointer border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                          (draft.commissionConfig.defaultIrpfRate ?? 0) === v
+                            ? 'border-[#005AA7] bg-[#005AA7] text-white'
+                            : 'border-[#14263D]/20 bg-white text-[#5a6470]'
+                        }`}
+                      >
+                        {v}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#14263D]">
+                    IVA reducido obra (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={draft.commissionConfig.defaultWorkReducedVatRate ?? 10}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        commissionConfig: {
+                          ...prev.commissionConfig,
+                          defaultWorkReducedVatRate: Math.min(
+                            100,
+                            Math.max(0, Number(e.target.value) || 0),
+                          ),
+                        },
+                      }))
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                  <p className="mt-1 text-[10px] text-[#5a4218]">
+                    Usado en el botón ÷1,{draft.commissionConfig.defaultWorkReducedVatRate ?? 10} de
+                    cobros.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </section>

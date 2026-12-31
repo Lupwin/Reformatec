@@ -487,7 +487,14 @@ export async function registerContractSignature(
     ...(entry.consentNote?.trim() ? { consentNote: entry.consentNote.trim().slice(0, 400) } : {}),
     validationStatus: entry.validationStatus,
     ...(entry.externalReference?.trim()
-      ? { externalReference: entry.externalReference.trim().slice(0, 200) }
+      ? { externalReference: entry.externalReference.trim().slice(0, 240) }
+      : {}),
+    ...(entry.signedPdfSha256?.trim()
+      ? { signedPdfSha256: entry.signedPdfSha256.trim().slice(0, 80) }
+      : {}),
+    ...(entry.confirmationChannel ? { confirmationChannel: entry.confirmationChannel } : {}),
+    ...(entry.confirmationRef?.trim()
+      ? { confirmationRef: entry.confirmationRef.trim().slice(0, 240) }
       : {}),
     recordedBy: actorEmail.slice(0, 120),
   };

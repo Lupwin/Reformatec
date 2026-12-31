@@ -47,13 +47,19 @@ import {
   CLOSURE_REASON_LABELS,
   COMMISSION_STATUS_LABELS,
   COMMISSION_STATUS_OPTIONS,
+  type CommissionPayment,
   type CommissionStatus,
+  createClientItemId,
+  deriveOverallCommissionStatus,
   fetchAdminLeadsPage,
   getTodayMadridIso,
   LEAD_STATUS_LABELS,
   LEAD_STATUS_OPTIONS,
   type LeadRecord,
   type LeadStatus,
+  parseCommissionPayments,
+  serializeCommissionPayments,
+  updateAdminLead,
 } from '../services/leadsStore';
 import { fetchAdminCommercialProtections } from '../services/commercialProtectionsStore';
 import { fetchAdminContracts, fetchAdminContractTemplates } from '../services/contractsStore';
@@ -420,6 +426,10 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     series: InvoiceSeries;
     prefillLead?: LeadRecord;
     prefillCollab?: CollaboratorRecord;
+    prefillAmount?: number;
+    prefillConcept?: string;
+    prefillPaymentId?: string;
+    prefillIsRemainder?: boolean;
     rectifyInvoice?: InvoiceRecord;
     draftInvoice?: InvoiceRecord;
   } | null>(null);
@@ -2085,8 +2095,24 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               contracts={contracts}
               invoices={invoices}
               opsSettings={opsSettings}
+              defaultIrpfRate={
+                privateCommissionConfig?.defaultIrpfRate ??
+                siteConfig.commissionConfig?.defaultIrpfRate ??
+                0
+              }
               canManageBilling={permissions.canManageBilling}
               onNewInvoice={() => setInvoiceModalState({ series: 'ordinaria' })}
+              onCreateInvoiceForEntry={(payload) =>
+                setInvoiceModalState({
+                  series: 'ordinaria',
+                  prefillLead: payload.lead,
+                  prefillCollab: payload.collab,
+                  prefillAmount: payload.amount,
+                  prefillConcept: payload.concept,
+                  prefillPaymentId: payload.paymentId,
+                  prefillIsRemainder: payload.isRemainder,
+                })
+              }
               onEditDraft={(inv) => setInvoiceModalState({ series: inv.series, draftInvoice: inv })}
               onRectifyInvoice={(inv) =>
                 setInvoiceModalState({ series: 'rectificativa', rectifyInvoice: inv })
@@ -2143,6 +2169,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               actorEmail={user.email || ''}
               actorRole={userRole || ''}
               onNotify={showToast}
+              onCommissionConfigSaved={setPrivateCommissionConfig}
               onOpenWhiteLabelWizard={() => setShowWhiteLabelWizard(true)}
               onDataPurged={() => {
                 setSelectedLead(null);
@@ -2548,6 +2575,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             setOpsSettings(next);
             showToast('Configuración de marca blanca guardada.');
           }}
+          onCommissionConfigSaved={setPrivateCommissionConfig}
           onClose={() => setShowWhiteLabelWizard(false)}
         />
       )}
@@ -2557,20 +2585,129 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           series={invoiceModalState.series}
           prefillLead={invoiceModalState.prefillLead}
           prefillCollab={invoiceModalState.prefillCollab}
+          prefillAmount={invoiceModalState.prefillAmount}
+          prefillConcept={invoiceModalState.prefillConcept}
           rectifyInvoice={invoiceModalState.rectifyInvoice}
           draftInvoice={invoiceModalState.draftInvoice}
+          collaborators={collaborators}
+          leads={leads}
           defaultVatRate={
             privateCommissionConfig?.defaultVatRate ?? siteConfig.commissionConfig?.defaultVatRate ?? 21
+          }
+          defaultIrpfRate={
+            privateCommissionConfig?.defaultIrpfRate ??
+            siteConfig.commissionConfig?.defaultIrpfRate ??
+            0
           }
           defaultDueDays={opsSettings.paymentDueDays || 15}
           adminEmail={user.email || ''}
           onIssued={(inv) => {
+            const modalSnapshot = invoiceModalState;
             setInvoiceModalState(null);
-            showToast(
-              inv.status === 'borrador'
-                ? 'Borrador de factura guardado (sin número asignado).'
-                : `Factura ${inv.invoiceNumber} emitida correctamente.`,
-            );
+            const syncLinkedLead = async () => {
+              if (
+                inv.status === 'borrador' ||
+                inv.series !== 'ordinaria' ||
+                !modalSnapshot.prefillLead
+              ) {
+                return false;
+              }
+              const lead = modalSnapshot.prefillLead;
+              const issuedBase = Math.round(Math.abs(inv.baseAmount) * 100) / 100;
+              const today = getTodayMadridIso();
+              const isPartialByAmount =
+                typeof lead.commissionAmount === 'number' &&
+                lead.commissionAmount > 0 &&
+                issuedBase < lead.commissionAmount - 0.01;
+              const usePaymentsList =
+                Boolean(modalSnapshot.prefillPaymentId) ||
+                Boolean(modalSnapshot.prefillIsRemainder) ||
+                isPartialByAmount;
+
+              if (usePaymentsList) {
+                const currentPayments = parseCommissionPayments(lead.commissionPaymentsJson);
+                let nextPayments: CommissionPayment[];
+                if (modalSnapshot.prefillPaymentId) {
+                  nextPayments = currentPayments.map((p) =>
+                    p.id === modalSnapshot.prefillPaymentId
+                      ? { ...p, status: 'facturada', invoiceNumber: inv.invoiceNumber }
+                      : p,
+                  );
+                } else {
+                  nextPayments = [
+                    ...currentPayments,
+                    {
+                      id: createClientItemId('pag'),
+                      date: inv.issueDate || today,
+                      amount: issuedBase,
+                      billingType: 'facturable',
+                      paymentMethod: inv.paymentMethod || lead.commissionPaymentMethod || 'transferencia',
+                      status: 'facturada',
+                      invoiceNumber: inv.invoiceNumber,
+                      note: modalSnapshot.prefillIsRemainder
+                        ? 'Resto certificado facturado en panel'
+                        : 'Factura parcial emitida desde panel',
+                    },
+                  ];
+                }
+                const serialized = serializeCommissionPayments(nextPayments);
+                const overall = deriveOverallCommissionStatus(
+                  lead.commissionAmount,
+                  nextPayments,
+                  'facturada',
+                );
+                await updateAdminLead(lead.id, {
+                  referenceId: lead.referenceId,
+                  commissionPaymentsJson: serialized,
+                  commissionStatus: overall,
+                });
+                const updatedLead: LeadRecord = {
+                  ...lead,
+                  commissionPaymentsJson: serialized,
+                  commissionStatus: overall,
+                  updatedAt: new Date(),
+                };
+                setLeads((prev) => prev.map((l) => (l.id === lead.id ? updatedLead : l)));
+                setSelectedLead((prev) => (prev?.id === lead.id ? updatedLead : prev));
+              } else {
+                await updateAdminLead(lead.id, {
+                  referenceId: lead.referenceId,
+                  commissionStatus: 'facturada',
+                  commissionPaidDate: lead.commissionPaidDate || inv.issueDate || today,
+                  invoiceNumber: inv.invoiceNumber,
+                });
+                const updatedLead: LeadRecord = {
+                  ...lead,
+                  commissionStatus: 'facturada',
+                  commissionPaidDate: lead.commissionPaidDate || inv.issueDate || today,
+                  invoiceNumber: inv.invoiceNumber,
+                  updatedAt: new Date(),
+                };
+                setLeads((prev) => prev.map((l) => (l.id === lead.id ? updatedLead : l)));
+                setSelectedLead((prev) => (prev?.id === lead.id ? updatedLead : prev));
+              }
+              return true;
+            };
+
+            if (inv.status === 'borrador') {
+              showToast('Borrador de factura guardado (sin número asignado).');
+            } else {
+              void syncLinkedLead()
+                .then((synced) => {
+                  if (synced && modalSnapshot.prefillLead) {
+                    showToast(
+                      `Factura ${inv.invoiceNumber} emitida y vinculada a ${modalSnapshot.prefillLead.referenceId}.`,
+                    );
+                  } else {
+                    showToast(`Factura ${inv.invoiceNumber} emitida correctamente.`);
+                  }
+                })
+                .catch(() => {
+                  showToast(
+                    `Factura ${inv.invoiceNumber} emitida, pero no se pudo actualizar automáticamente la ficha de obra.`,
+                  );
+                });
+            }
             void loadInvoices();
           }}
           onClose={() => setInvoiceModalState(null)}

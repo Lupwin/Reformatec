@@ -82,13 +82,16 @@ export function ContractsView({
   const todayIso = useMemo(() => getTodayMadridIso(), []);
 
   const [subTab, setSubTab] = useState<ContractsSubTab>('expedientes');
+  const [kpiFilter, setKpiFilter] = useState<
+    'todos' | 'activos' | 'pendientes_firma' | 'por_vencer' | 'vencidos'
+  >('todos');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'todos' | ContractType>('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | ContractStatus>('todos');
   const [collabFilter, setCollabFilter] = useState('todos');
 
   const [protSearch, setProtSearch] = useState('');
-  const [protFilter, setProtFilter] = useState<'todos' | 'activa' | 'proxima_vencer' | 'vencida' | 'excluida_preexistente' | 'incidencia'>('todos');
+  const [protFilter, setProtFilter] = useState<'todos' | 'activas_todas' | 'activa' | 'proxima_vencer' | 'vencida' | 'excluida_preexistente' | 'incidencia'>('todos');
 
   const [editingTemplate, setEditingTemplate] = useState<{
     template: ContractTemplateRecord | null;
@@ -155,6 +158,29 @@ export function ContractsView({
   const filteredContracts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return contracts.filter((c) => {
+      if (kpiFilter !== 'todos') {
+        const exp = getEffectiveContractExpiryState(c, todayIso);
+        const isExpiring = exp === 'expiring' || c.status === 'proximo_vencer';
+        const isExpired = !isExpiring && (exp === 'expired' || c.status === 'vencido');
+        if (
+          kpiFilter === 'activos' &&
+          !(c.status === 'activo' || c.status === 'firmado_total' || c.status === 'renovado')
+        ) {
+          return false;
+        }
+        if (
+          kpiFilter === 'pendientes_firma' &&
+          !(
+            c.status === 'enviado' ||
+            c.status === 'pendiente_firma' ||
+            c.status === 'firmado_parcial'
+          )
+        ) {
+          return false;
+        }
+        if (kpiFilter === 'por_vencer' && !isExpiring) return false;
+        if (kpiFilter === 'vencidos' && !isExpired) return false;
+      }
       if (typeFilter !== 'todos' && c.type !== typeFilter) return false;
       if (statusFilter !== 'todos' && c.status !== statusFilter) return false;
       if (collabFilter !== 'todos' && c.collaboratorId !== collabFilter) return false;
@@ -167,13 +193,17 @@ export function ContractsView({
         (c.leadReference || '').toLowerCase().includes(q)
       );
     });
-  }, [contracts, typeFilter, statusFilter, collabFilter, search]);
+  }, [contracts, kpiFilter, typeFilter, statusFilter, collabFilter, search, todayIso]);
 
   const filteredProtections = useMemo(() => {
     const q = protSearch.trim().toLowerCase();
     return protections.filter((p) => {
       const st = getEffectiveProtectionStatus(p, todayIso);
-      if (protFilter !== 'todos' && st !== protFilter) return false;
+      if (protFilter === 'activas_todas') {
+        if (st !== 'activa' && st !== 'proxima_vencer') return false;
+      } else if (protFilter !== 'todos' && st !== protFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.protectionNumber.toLowerCase().includes(q) ||
@@ -277,9 +307,9 @@ export function ContractsView({
               Gestión de contratos y protección comercial de clientes (12 meses)
             </p>
             <p className="mt-0.5 leading-relaxed">
-              Las plantillas iniciales son <strong>borradores técnicos</strong> pensados para el
-              modelo de intermediación híbrida (fijo + %) de {siteConfig.brandName}. Se recomienda
-              su revisión por un abogado mercantil/consumo en España antes de firmar en producción.
+              Plantillas preparadas para el modelo de intermediación híbrida (fijo + %) de{' '}
+              {siteConfig.brandName}. Se recomienda su revisión periódica por un abogado mercantil o
+              de consumo en España.
             </p>
           </div>
         </div>
@@ -303,35 +333,104 @@ export function ContractsView({
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards (interactive filters) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="border border-[#14263D]/12 bg-white p-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('expedientes');
+            setKpiFilter('todos');
+            setTypeFilter('todos');
+            setStatusFilter('todos');
+            setCollabFilter('todos');
+            setSearch('');
+          }}
+          className={`cursor-pointer border bg-white p-3.5 text-left transition-shadow ${
+            subTab === 'expedientes' && kpiFilter === 'todos'
+              ? 'border-[#14263D] ring-2 ring-[#14263D]/25'
+              : 'border-[#14263D]/12 hover:border-[#14263D]/35'
+          }`}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[#5a6470]">
             Total contratos
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#14263D]">{kpis.total}</p>
-        </div>
-        <div className="border border-[#15803d]/25 bg-[#f4fbf6] p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('expedientes');
+            setKpiFilter((prev) => (prev === 'activos' && subTab === 'expedientes' ? 'todos' : 'activos'));
+            setStatusFilter('todos');
+          }}
+          className={`cursor-pointer border bg-[#f4fbf6] p-3.5 text-left transition-shadow ${
+            subTab === 'expedientes' && kpiFilter === 'activos'
+              ? 'border-[#15803d] ring-2 ring-[#15803d]/30'
+              : 'border-[#15803d]/25 hover:border-[#15803d]/60'
+          }`}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[#15803d]">
             Activos / firmados
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#15803d]">{kpis.active}</p>
-        </div>
-        <div className="border border-[#C69A57]/40 bg-[#faf7f1] p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('expedientes');
+            setKpiFilter((prev) =>
+              prev === 'pendientes_firma' && subTab === 'expedientes' ? 'todos' : 'pendientes_firma',
+            );
+            setStatusFilter('todos');
+          }}
+          className={`cursor-pointer border bg-[#faf7f1] p-3.5 text-left transition-shadow ${
+            subTab === 'expedientes' && kpiFilter === 'pendientes_firma'
+              ? 'border-[#8a6328] ring-2 ring-[#C69A57]/45'
+              : 'border-[#C69A57]/40 hover:border-[#8a6328]/70'
+          }`}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8a6328]">
             Pendientes de firma
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#8a6328]">{kpis.pendingSig}</p>
-        </div>
-        <div className="border border-[#C69A57]/50 bg-[#fff7e6] p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('expedientes');
+            setKpiFilter((prev) =>
+              prev === 'por_vencer' && subTab === 'expedientes' ? 'todos' : 'por_vencer',
+            );
+            setStatusFilter('todos');
+          }}
+          className={`cursor-pointer border bg-[#fff7e6] p-3.5 text-left transition-shadow ${
+            subTab === 'expedientes' && kpiFilter === 'por_vencer'
+              ? 'border-[#8a6328] ring-2 ring-[#C69A57]/55'
+              : 'border-[#C69A57]/50 hover:border-[#8a6328]/70'
+          }`}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8a6328]">
             Próx. a vencer (≤30d)
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#8a6328]">{kpis.expiringSoon}</p>
-        </div>
-        <div
-          className={`border p-3.5 ${
-            kpis.expired > 0 ? 'border-[#9b1c1c]/35 bg-[#fef2f2]' : 'border-[#14263D]/12 bg-white'
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('expedientes');
+            setKpiFilter((prev) =>
+              prev === 'vencidos' && subTab === 'expedientes' ? 'todos' : 'vencidos',
+            );
+            setStatusFilter('todos');
+          }}
+          className={`cursor-pointer border p-3.5 text-left transition-shadow ${
+            kpis.expired > 0 ? 'bg-[#fef2f2]' : 'bg-white'
+          } ${
+            subTab === 'expedientes' && kpiFilter === 'vencidos'
+              ? 'border-[#9b1c1c] ring-2 ring-[#9b1c1c]/30'
+              : kpis.expired > 0
+                ? 'border-[#9b1c1c]/35 hover:border-[#9b1c1c]/70'
+                : 'border-[#14263D]/12 hover:border-[#14263D]/35'
           }`}
         >
           <p
@@ -351,8 +450,21 @@ export function ContractsView({
               ({kpis.renewalsPending} ren.)
             </span>
           </p>
-        </div>
-        <div className="border border-[#005AA7]/30 bg-[#f4f8fc] p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('protecciones');
+            setProtFilter((prev) =>
+              prev === 'activas_todas' && subTab === 'protecciones' ? 'todos' : 'activas_todas',
+            );
+          }}
+          className={`cursor-pointer border bg-[#f4f8fc] p-3.5 text-left transition-shadow ${
+            subTab === 'protecciones' && protFilter === 'activas_todas'
+              ? 'border-[#005AA7] ring-2 ring-[#005AA7]/30'
+              : 'border-[#005AA7]/30 hover:border-[#005AA7]/70'
+          }`}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[#005AA7]">
             Protecciones 12m
           </p>
@@ -364,8 +476,33 @@ export function ContractsView({
               {kpis.expiringProtections} por vencer
             </p>
           )}
-        </div>
+        </button>
       </div>
+
+      {subTab === 'expedientes' && kpiFilter !== 'todos' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-[#005AA7]/25 bg-[#f4f8fc] px-3.5 py-2 text-xs text-[#14263D]">
+          <span>
+            Mostrando filtro:{' '}
+            <strong>
+              {kpiFilter === 'activos'
+                ? 'Activos / firmados'
+                : kpiFilter === 'pendientes_firma'
+                  ? 'Pendientes de firma'
+                  : kpiFilter === 'por_vencer'
+                    ? 'Próximos a vencer (≤30d)'
+                    : 'Vencidos / renovación'}
+            </strong>{' '}
+            ({filteredContracts.length})
+          </span>
+          <button
+            type="button"
+            onClick={() => setKpiFilter('todos')}
+            className="cursor-pointer font-semibold text-[#005AA7] hover:underline"
+          >
+            Mostrar todos
+          </button>
+        </div>
+      )}
 
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center gap-1 border-b border-[#14263D]/12">
@@ -571,6 +708,7 @@ export function ContractsView({
                 className="border border-[#14263D]/20 bg-white px-3 py-2 text-xs focus:border-[#005AA7] focus:outline-none"
               >
                 <option value="todos">Todos los estados</option>
+                <option value="activas_todas">Activas y próx. a vencer</option>
                 <option value="activa">Activa</option>
                 <option value="proxima_vencer">Próxima a vencer (≤30d)</option>
                 <option value="vencida">Vencida</option>
@@ -713,8 +851,8 @@ export function ContractsView({
 
           {templates.length === 0 ? (
             <div className="border border-dashed border-[#14263D]/25 bg-white px-6 py-10 text-center text-xs text-[#5a6470]">
-              No hay plantillas guardadas todavía en Firestore (el generador usa igualmente los 4
-              borradores base). Pulsa <strong>Cargar 4 plantillas base</strong> para personalizarlas
+              No hay plantillas guardadas todavía en Firestore (el generador usa igualmente las 4
+              plantillas base). Pulsa <strong>Cargar 4 plantillas base</strong> para personalizarlas
               y versionarlas.
             </div>
           ) : (

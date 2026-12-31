@@ -74,7 +74,7 @@ export const CONTRACT_STATUS_OPTIONS: ContractStatus[] = [
 ];
 
 export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
-  borrador: 'Borrador',
+  borrador: 'En preparación',
   pendiente_revision: 'Pendiente de revisión',
   aprobado_internamente: 'Aprobado internamente',
   enviado: 'Enviado',
@@ -137,6 +137,7 @@ export const ALLOWED_STATUS_TRANSITIONS: Record<ContractStatus, ContractStatus[]
 };
 
 export type SignatureMethod =
+  | 'certificado_fnmt_clave'
   | 'firma_externa_pdf'
   | 'aceptacion_online'
   | 'aceptacion_email'
@@ -144,6 +145,7 @@ export type SignatureMethod =
   | 'proveedor_eidas_futuro';
 
 export const SIGNATURE_METHOD_OPTIONS: SignatureMethod[] = [
+  'certificado_fnmt_clave',
   'firma_externa_pdf',
   'aceptacion_online',
   'aceptacion_email',
@@ -152,6 +154,7 @@ export const SIGNATURE_METHOD_OPTIONS: SignatureMethod[] = [
 ];
 
 export const SIGNATURE_METHOD_LABELS: Record<SignatureMethod, string> = {
+  certificado_fnmt_clave: 'Certificado digital FNMT / DNIe / Cl@ve (PDF)',
   firma_externa_pdf: 'PDF firmado externamente',
   aceptacion_online: 'Aceptación online por enlace único',
   aceptacion_email: 'Aceptación por correo electrónico',
@@ -179,6 +182,9 @@ export interface ContractSignatureEntry {
   consentNote?: string;
   validationStatus: 'registrada' | 'verificada_externamente' | 'pendiente_comprobacion';
   externalReference?: string; // ID/URL/filename metadata (never base64 blob)
+  signedPdfSha256?: string; // SHA-256 hex of returned signed PDF (never base64 blob)
+  confirmationChannel?: 'email' | 'whatsapp' | 'ambos';
+  confirmationRef?: string; // Subject/date of email or WhatsApp message confirmation
   recordedBy: string;
 }
 
@@ -416,13 +422,13 @@ export const CLIENT_PROTECTION_CLAUSE_12M = `CLÁUSULA DE RECONOCIMIENTO DE CLIE
 export const DEFAULT_TEMPLATES_SEED: Array<Omit<ContractTemplateRecord, 'id' | 'createdAt' | 'updatedAt'>> = [
   {
     code: 'PL-MARCO-V1',
-    name: 'Contrato marco de colaboración comercial (Borrador v1.0)',
+    name: 'Contrato marco de colaboración comercial (v1.0)',
     type: 'contrato_marco',
     version: '1.0',
     active: true,
-    requiresLegalReview: true,
+    requiresLegalReview: false,
     legalWarning:
-      'BORRADOR SUJETO A REVISIÓN JURÍDICA. Se recomienda su revisión por un abogado mercantil español (en particular, encaje frente a la Ley 12/1992 sobre Contrato de Agencia, cláusula penal y no elusión) antes de su firma en producción.',
+      'Se recomienda su revisión periódica por un abogado mercantil español (en particular, encaje frente a la Ley 12/1992 sobre Contrato de Agencia, cláusula penal y no elusión).',
     changeLog: 'Versión inicial conforme a reglas híbridas (fijo + %) y protección comercial de 12 meses.',
     optionalClauses: [
       {
@@ -440,8 +446,6 @@ export const DEFAULT_TEMPLATES_SEED: Array<Omit<ContractTemplateRecord, 'id' | '
     ],
     body: `CONTRATO MARCO DE COLABORACIÓN E INTERMEDIACIÓN COMERCIAL
 Referencia: {{contrato_ref}} | Fecha de emisión: {{fecha_emision}} | Vigencia: {{vigencia_desde}} a {{vigencia_hasta}}
-
-AVISO IMPORTANTE: Borrador de trabajo sujeto a revisión jurídica previa por asesor legal cualificado en España.
 
 1. PARTES INTERVINIENTES
 De una parte, {{titular_nombre}} (en adelante, «{{marca}}»), con NIF/CIF {{titular_id}}, domicilio fiscal en {{titular_domicilio}} ({{titular_ciudad}}), datos registrales {{titular_registro}}, representada por {{titular_rep}} en calidad de {{titular_rep_cargo}}{{titular_rep_id}}, correo electrónico {{titular_email}} y teléfono {{titular_tel}}.
@@ -509,13 +513,13 @@ Por EL COLABORADOR: {{colab_rep}} ({{colab_empresa}})`,
   },
   {
     code: 'PL-PROY-V1',
-    name: 'Acuerdo de colaboración por proyecto (Borrador v1.0)',
+    name: 'Acuerdo de colaboración por proyecto (v1.0)',
     type: 'acuerdo_proyecto',
     version: '1.0',
     active: true,
-    requiresLegalReview: true,
+    requiresLegalReview: false,
     legalWarning:
-      'BORRADOR SUJETO A REVISIÓN JURÍDICA. Este acuerdo congela las condiciones comerciales del proyecto RF-AAAA-NNNN; revisa que los importes y el alcance coincidan con el presupuesto aceptado.',
+      'Este acuerdo congela las condiciones comerciales del proyecto RF-AAAA-NNNN; verifica que los importes y la dirección de obra coincidan con el presupuesto aceptado.',
     changeLog: 'Versión inicial vinculada a solicitudes RF-AAAA-NNNN con snapshot inalterable.',
     optionalClauses: [
       {
@@ -527,8 +531,6 @@ Por EL COLABORADOR: {{colab_rep}} ({{colab_empresa}})`,
     ],
     body: `ACUERDO DE COLABORACIÓN Y CONDICIONES COMERCIALES POR PROYECTO
 Referencia contrato: {{contrato_ref}} | Referencia proyecto: {{lead_ref}} | Fecha: {{fecha_emision}}
-
-AVISO: Borrador de trabajo sujeto a revisión jurídica previa.
 
 1. PARTES Y DATOS DEL PROYECTO
 Plataforma intermediaria: {{titular_nombre}} ({{marca}}), NIF/CIF {{titular_id}}, representada por {{titular_rep}}.
@@ -569,13 +571,13 @@ Por EL COLABORADOR: {{colab_rep}} ({{colab_empresa}})`,
   },
   {
     code: 'PL-CLI-V1',
-    name: 'Documento informativo y condiciones del servicio para clientes (Borrador v1.0)',
+    name: 'Documento informativo y condiciones del servicio para clientes (v1.0)',
     type: 'condiciones_cliente',
     version: '1.0',
     active: true,
-    requiresLegalReview: true,
+    requiresLegalReview: false,
     legalWarning:
-      'BORRADOR SUJETO A REVISIÓN JURÍDICA. Revisa la adaptación a la normativa española de consumidores y usuarios (TRLGDCU) y RGPD antes de su envío sistemático.',
+      'Revisa la adaptación a la normativa española de consumidores y usuarios (TRLGDCU) y RGPD antes de su envío sistemático.',
     changeLog: 'Versión inicial explicativa del papel de intermediación de Reformatec.',
     optionalClauses: [
       {
@@ -587,8 +589,6 @@ Por EL COLABORADOR: {{colab_rep}} ({{colab_empresa}})`,
     ],
     body: `DOCUMENTO INFORMATIVO Y CONDICIONES DEL SERVICIO DE INTERMEDIACIÓN
 Referencia documento: {{contrato_ref}} | Solicitud: {{lead_ref}} | Fecha: {{fecha_emision}}
-
-AVISO: Borrador de trabajo sujeto a revisión jurídica.
 
 1. QUIÉNES SOMOS Y QUÉ HACEMOS
 {{marca}} ({{titular_nombre}}, NIF/CIF {{titular_id}}, {{titular_ciudad}}, email {{titular_email}}) es una plataforma independiente de intermediación comercial y coordinación de solicitudes de reforma.
@@ -777,7 +777,7 @@ export function buildTemplateVariables(params: {
     : '[PENDIENTE DE COMPLETAR]';
 
   const vars: Record<string, string> = {
-    contrato_ref: contractNumber || 'CT-BORRADOR',
+    contrato_ref: contractNumber || 'CT-PENDIENTE',
     fecha_emision: formatDateEsShort(issueDate),
     vigencia_desde: formatDateEsShort(validFrom || issueDate),
     vigencia_hasta: validUntil ? formatDateEsShort(validUntil) : addMonthsToIsoDate(validFrom || issueDate, 12).split('-').reverse().join('/'),

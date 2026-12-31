@@ -148,17 +148,10 @@ async function buildContractPdfDoc(
     y += boxH + 4;
   }
 
-  // Legal review notice banner for draft/template docs
-  if (
-    contract.requiresLegalReview ||
-    contract.status === 'borrador' ||
-    contract.status === 'pendiente_revision' ||
-    contract.type === 'plantilla_ejecucion'
-  ) {
+  // Notice banner only for template execution model (client/collaborator)
+  if (contract.type === 'plantilla_ejecucion') {
     const warnText =
-      contract.type === 'plantilla_ejecucion'
-        ? 'PLANTILLA PENDIENTE DE REVISIÓN JURÍDICA Y ADAPTACIÓN AL CASO CONCRETO. La plataforma intermediaria no es parte contratante ni ejecuta materialmente la obra.'
-        : 'BORRADOR / DOCUMENTO SUJETO A REVISIÓN JURÍDICA. Verifique las cláusulas e identificaciones con su asesor legal antes de su firma definitiva.';
+      'PLANTILLA ORIENTATIVA SUJETA A ADAPTACIÓN AL CASO CONCRETO. La plataforma intermediaria no es parte contratante ni ejecuta materialmente la obra.';
     const wLines = doc.splitTextToSize(warnText, contentWidth - 6) as string[];
     const wHeight = wLines.length * 3.8 + 5;
     doc.setFillColor(250, 247, 241);
@@ -171,8 +164,10 @@ async function buildContractPdfDoc(
     y += wHeight + 5;
   }
 
-  // Body content (safe plain text paragraphs)
-  const paragraphs = contract.renderedContent.split(/\n/);
+  // Body content (safe plain text paragraphs), stripping legacy draft aviso lines
+  const paragraphs = contract.renderedContent
+    .split(/\n/)
+    .filter((l) => !/^AVISO(\s+IMPORTANTE)?:\s*Borrador de trabajo/i.test(l.trim()));
   doc.setTextColor(35, 35, 35);
 
   for (const rawLine of paragraphs) {
@@ -234,8 +229,20 @@ async function buildContractPdfDoc(
   doc.text(`Huella digital SHA-256: ${contract.contentHash || 'No calculada'}`, marginX, y);
   y += 4.2;
   if (contract.externalSignedDocRef) {
-    doc.text(`Archivo / ref. externa firmada: ${contract.externalSignedDocRef}`, marginX, y);
-    y += 4.2;
+    const refLines = doc.splitTextToSize(
+      `Archivo / ref. externa firmada: ${contract.externalSignedDocRef}`,
+      contentWidth,
+    ) as string[];
+    doc.text(refLines, marginX, y);
+    y += refLines.length * 3.8 + 0.8;
+  }
+  if (contract.externalSignedDocNote) {
+    const noteLines = doc.splitTextToSize(
+      `Evidencia / confirmación: ${contract.externalSignedDocNote}`,
+      contentWidth,
+    ) as string[];
+    doc.text(noteLines, marginX, y);
+    y += noteLines.length * 3.8 + 0.8;
   }
 
   if (signatures.length === 0) {
@@ -244,10 +251,13 @@ async function buildContractPdfDoc(
     y += 8;
   } else {
     for (const sig of signatures) {
-      ensureSpace(15);
+      const extraLines =
+        (sig.signedPdfSha256 ? 1 : 0) + (sig.confirmationRef || sig.confirmationChannel ? 1 : 0);
+      const boxHeight = 12.5 + extraLines * 3.6;
+      ensureSpace(boxHeight + 3);
       doc.setFillColor(244, 251, 246);
       doc.setDrawColor(190, 225, 200);
-      doc.rect(marginX, y, contentWidth, 12.5, 'FD');
+      doc.rect(marginX, y, contentWidth, boxHeight, 'FD');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(21, 128, 61);
@@ -257,19 +267,39 @@ async function buildContractPdfDoc(
         y + 4.5,
       );
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.3);
+      doc.setFontSize(7.2);
       doc.setTextColor(45, 55, 68);
       doc.text(
         `Fecha: ${sig.signedAt.slice(0, 19).replace('T', ' ')} · Método: ${SIGNATURE_METHOD_LABELS[sig.method]} · v${sig.documentVersion}`,
         marginX + 3,
         y + 8.6,
       );
+      let lineY = y + 12.2;
+      if (sig.signedPdfSha256) {
+        doc.text(`SHA-256 PDF firmado: ${sig.signedPdfSha256}`, marginX + 3, lineY);
+        lineY += 3.6;
+      }
+      if (sig.confirmationChannel || sig.confirmationRef) {
+        const chLabel =
+          sig.confirmationChannel === 'ambos'
+            ? 'Email + WhatsApp'
+            : sig.confirmationChannel === 'email'
+              ? 'Email'
+              : sig.confirmationChannel === 'whatsapp'
+                ? 'WhatsApp'
+                : 'Confirmación';
+        doc.text(
+          `${chLabel}: ${(sig.confirmationRef || 'Registrada').slice(0, 95)}`,
+          marginX + 3,
+          lineY,
+        );
+      }
       if (sig.externalReference) {
-        doc.text(`Ref.: ${sig.externalReference.slice(0, 70)}`, pageWidth - marginX - 3, y + 4.5, {
+        doc.text(`Ref.: ${sig.externalReference.slice(0, 58)}`, pageWidth - marginX - 3, y + 4.5, {
           align: 'right',
         });
       }
-      y += 14.5;
+      y += boxHeight + 2;
     }
   }
 
